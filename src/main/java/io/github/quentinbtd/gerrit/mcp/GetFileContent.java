@@ -20,6 +20,9 @@ final class GetFileContent implements Tool {
   /** Git itself calls a file binary when a NUL byte appears in this many leading bytes. */
   private static final int BINARY_PROBE_BYTES = 8000;
 
+  private static final String NOT_UTF_8 =
+      "[note: this file is not valid UTF-8; undecodable bytes are shown as \uFFFD]\n";
+
   private final GerritApi gApi;
   private final McpConfig config;
 
@@ -80,23 +83,26 @@ final class GetFileContent implements Tool {
   static Object read(BinaryResult content, int maxBytes, String path)
       throws BadRequestException, IOException {
     // A few bytes over the limit, so that the cut never needs the bytes that were not read.
-    Prefix prefix = new Prefix(maxBytes + 4);
+    Prefix prefix = new Prefix(Math.min(maxBytes, Integer.MAX_VALUE - 4) + 4);
     try {
       content.writeTo(prefix);
     } catch (Stop stop) {
       if (stop.binary) {
         throw new BadRequestException(path + " is a binary file; only text files can be read");
       }
-      byte[] kept = prefix.kept.toByteArray();
-      // Drop the last character, which may be incomplete and would look like another encoding.
-      int end = kept.length;
-      for (int i = 0; i < 3 && end > 0 && (kept[end - 1] & 0xC0) == 0x80; i++) {
-        end--;
-      }
-      end = Math.max(0, end - 1);
-      return new Truncation.Cut(decode(Arrays.copyOf(kept, end)), content.getContentLength());
     }
-    return decode(prefix.kept.toByteArray());
+    byte[] kept = prefix.kept.toByteArray();
+    if (prefix.seen <= kept.length) {
+      return decode(kept);
+    }
+    // Drop the last character, which may be incomplete and would look like another encoding.
+    int end = kept.length;
+    for (int i = 0; i < 3 && end > 0 && (kept[end - 1] & 0xC0) == 0x80; i++) {
+      end--;
+    }
+    String text = decode(Arrays.copyOf(kept, Math.max(0, end - 1)));
+    // Replacement characters change the size: the bytes left cannot be counted.
+    return new Truncation.Cut(text, text.startsWith(NOT_UTF_8) ? -1 : content.getContentLength());
   }
 
   /** Thrown to stop Gerrit from streaming the rest of a file. */
@@ -109,10 +115,14 @@ final class GetFileContent implements Tool {
     }
   }
 
-  /** Keeps the first {@code limit} bytes written, then stops the writer. */
+  /**
+   * Keeps the first {@code limit} bytes written and stops the writer once it is past both the limit
+   * and the binary probe.
+   */
   private static final class Prefix extends OutputStream {
     final ByteArrayOutputStream kept = new ByteArrayOutputStream();
     private final int limit;
+    long seen;
 
     Prefix(int limit) {
       this.limit = limit;
@@ -125,16 +135,16 @@ final class GetFileContent implements Tool {
 
     @Override
     public void write(byte[] bytes, int offset, int length) throws IOException {
-      for (int i = 0; i < length && kept.size() + i < BINARY_PROBE_BYTES; i++) {
+      for (int i = 0; i < length && seen + i < BINARY_PROBE_BYTES; i++) {
         if (bytes[offset + i] == 0) {
           throw new Stop(true);
         }
       }
-      if (length > limit - kept.size()) {
-        kept.write(bytes, offset, limit - kept.size());
+      seen += length;
+      kept.write(bytes, offset, Math.min(length, limit - kept.size()));
+      if (seen > limit && seen >= BINARY_PROBE_BYTES) {
         throw new Stop(false);
       }
-      kept.write(bytes, offset, length);
     }
   }
 
@@ -145,8 +155,7 @@ final class GetFileContent implements Tool {
     try {
       return UTF_8.newDecoder().decode(ByteBuffer.wrap(file)).toString();
     } catch (CharacterCodingException e) {
-      return "[note: this file is not valid UTF-8; undecodable bytes are shown as \uFFFD]\n"
-          + new String(file, UTF_8);
+      return NOT_UTF_8 + new String(file, UTF_8);
     }
   }
 }

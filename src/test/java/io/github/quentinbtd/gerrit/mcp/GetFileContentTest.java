@@ -50,6 +50,38 @@ public class GetFileContentTest {
     assertThat(e).hasMessageThat().contains("image.bin is a binary file");
   }
 
+  @Test
+  public void binaryIsDetectedPastASmallLimitWhateverTheChunks() {
+    byte[] file = new byte[4000];
+    Arrays.fill(file, (byte) 'x');
+    file[2000] = 0;
+    BinaryResult chunked =
+        new BinaryResult() {
+          @Override
+          public void writeTo(OutputStream out) throws IOException {
+            for (int i = 0; i < file.length; i += 1000) {
+              out.write(file, i, 1000);
+            }
+          }
+        };
+    assertThrows(BadRequestException.class, () -> GetFileContent.read(chunked, 300, "f"));
+  }
+
+  @Test
+  public void cutOfAnotherEncodingDoesNotCountBytes() throws Exception {
+    byte[] latin1 = "é".repeat(1000).getBytes(ISO_8859_1);
+    Truncation.Cut cut =
+        (Truncation.Cut) GetFileContent.read(BinaryResult.create(latin1), 300, "f");
+    assertThat(cut.text()).startsWith("[note: ");
+    assertThat(cut.totalBytes()).isEqualTo(-1);
+  }
+
+  @Test
+  public void hugeLimitDoesNotOverflow() throws Exception {
+    assertThat(GetFileContent.read(BinaryResult.create("abc"), Integer.MAX_VALUE, "f"))
+        .isEqualTo("abc");
+  }
+
   /** A stream of {@code size} identical bytes that fails the test if read far past the start. */
   private static BinaryResult endless(byte value, long size) {
     return new BinaryResult() {
