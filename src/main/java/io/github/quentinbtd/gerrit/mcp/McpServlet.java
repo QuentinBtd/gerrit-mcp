@@ -206,13 +206,24 @@ final class McpServlet extends HttpServlet {
    */
   static boolean originAllowed(String origin, String canonicalWebUrl) {
     try {
-      URI url = URI.create(canonicalWebUrl);
-      return url.getScheme() != null
-          && url.getAuthority() != null
-          && origin.equalsIgnoreCase(url.getScheme() + "://" + url.getAuthority());
+      URI theirs = URI.create(origin);
+      URI ours = URI.create(canonicalWebUrl);
+      return theirs.getScheme() != null
+          && theirs.getHost() != null
+          && theirs.getScheme().equalsIgnoreCase(ours.getScheme())
+          && theirs.getHost().equalsIgnoreCase(ours.getHost())
+          && port(theirs) == port(ours);
     } catch (IllegalArgumentException | NullPointerException e) {
       return false;
     }
+  }
+
+  /** Browsers omit the default port from Origin, so compare effective ports. */
+  private static int port(URI url) {
+    if (url.getPort() != -1) {
+      return url.getPort();
+    }
+    return "https".equalsIgnoreCase(url.getScheme()) ? 443 : 80;
   }
 
   private static String decode(byte[] body) throws JsonRpc.Error {

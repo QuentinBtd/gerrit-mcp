@@ -19,7 +19,7 @@ read when the plugin starts: restart or reload the plugin after a change.
 
 `plugin.@PLUGIN@.maxDiffBytes`
 :   Maximum size in bytes of the text a tool returns in one call. Searches return fewer
-    whole entries and say how to get the next page; other output is cut and ends with a
+    whole entries (at least one) and say how to get the next page; other output is cut and ends with a
     `[truncated: ...]` line added on top of the limit. Minimum `1`. Default: `200000`.
 
 ## Capability

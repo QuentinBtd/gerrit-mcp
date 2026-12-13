@@ -17,6 +17,21 @@ public class McpServletTest {
   }
 
   @Test
+  public void defaultPortsAreEquivalentToNoPort() {
+    assertThat(
+            McpServlet.originAllowed(
+                "https://review.example.org", "https://review.example.org:443/"))
+        .isTrue();
+    assertThat(
+            McpServlet.originAllowed("http://review.example.org:80", "http://review.example.org/"))
+        .isTrue();
+    assertThat(
+            McpServlet.originAllowed(
+                "https://review.example.org:80", "https://review.example.org/"))
+        .isFalse();
+  }
+
+  @Test
   public void foreignOriginIsRefused() {
     String canonical = "https://review.example.org/";
     assertThat(McpServlet.originAllowed("https://evil.example", canonical)).isFalse();

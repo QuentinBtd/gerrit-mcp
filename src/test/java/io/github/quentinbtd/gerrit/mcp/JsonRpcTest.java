@@ -79,8 +79,7 @@ public class JsonRpcTest {
     JsonObject error = JsonRpc.error(null, JsonRpc.PARSE_ERROR, "Parse error");
     assertThat(error.toString())
         .isEqualTo(
-            "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse"
-                + " error\"}}");
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse" + " error\"}}");
   }
 
   private static int codeOf(String body) {

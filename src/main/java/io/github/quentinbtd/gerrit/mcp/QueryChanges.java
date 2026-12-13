@@ -81,7 +81,8 @@ final class QueryChanges implements Tool {
     int bytes = ENVELOPE_BYTES;
     for (ChangeInfo change : changes) {
       JsonElement json = GSON.toJsonTree(change);
-      bytes += json.toString().getBytes(UTF_8).length + 1;
+      // Measured with the serializer of the final result: it escapes more than toString().
+      bytes += GSON.toJson(json).getBytes(UTF_8).length + 1;
       if (bytes > config.maxDiffBytes && !kept.isEmpty()) {
         more = true;
         break;

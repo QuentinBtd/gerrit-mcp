@@ -2,7 +2,6 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
@@ -98,7 +97,10 @@ final class JsonRpc {
   private static JsonObject envelope(JsonElement id) {
     JsonObject reply = new JsonObject();
     reply.addProperty("jsonrpc", "2.0");
-    reply.add("id", id == null ? JsonNull.INSTANCE : id);
+    // MCP wants a string or integer id and lets an error omit it; it never allows null.
+    if (id != null) {
+      reply.add("id", id);
+    }
     return reply;
   }
 

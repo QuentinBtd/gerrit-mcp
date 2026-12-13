@@ -336,7 +336,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "3000")
   public void queryChangesKeepsValidJsonAndPagingWithinTheByteLimit() throws Exception {
     for (int i = 0; i < 8; i++) {
-      gApi.changes().create(new ChangeInput(project.get(), "master", "Subject " + i));
+      gApi.changes().create(new ChangeInput(project.get(), "master", "Subject <&'=> " + i));
     }
     JsonObject args = new JsonObject();
     args.addProperty("query", "status:open");
@@ -346,7 +346,7 @@ public class McpIT extends LightweightPluginDaemonTest {
     while (start >= 0) {
       args.addProperty("start", start);
       String text = toolText(adminRestSession, "query_changes", args);
-      assertThat(text.length()).isAtMost(3000);
+      assertThat(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isAtMost(3000);
       JsonObject page = JsonParser.parseString(text).getAsJsonObject();
       JsonArray changes = page.getAsJsonArray("changes");
       assertThat(changes.size()).isAtLeast(1);
