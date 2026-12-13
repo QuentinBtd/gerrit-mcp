@@ -23,9 +23,11 @@ final class AddReviewer implements Tool {
 
   @Override
   public String description() {
-    return "Adds a reviewer to a change, which notifies that person by email. Naming a group adds"
-        + " all its members; Gerrit refuses large groups. Returns the accounts that were added"
-        + " in \"reviewers\"; the list is empty when they were reviewers already.";
+    return "Adds a reviewer to a change. Gerrit notifies the new reviewer by email, except on a"
+        + " work-in-progress change, where nobody is told until it is set ready. A reviewer"
+        + " gains access to a private change. Naming a group adds all its members; Gerrit"
+        + " refuses large groups. Returns the accounts that were added in \"reviewers\"; the"
+        + " list is empty when they were reviewers already.";
   }
 
   @Override
@@ -39,8 +41,9 @@ final class AddReviewer implements Tool {
         .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
         .string(
             "reviewer",
-            "The reviewer: an email address (\"jane@example.com\"), a username, an account"
-                + " number, or the name of a group.")
+            "The reviewer: preferably an account number (\"1000042\") or an email address"
+                + " (\"jane@example.com\"), which name one person. A username or a name also"
+                + " works, but when a group has the same name the whole group is added.")
         .required("change_id", "reviewer")
         .build();
   }
