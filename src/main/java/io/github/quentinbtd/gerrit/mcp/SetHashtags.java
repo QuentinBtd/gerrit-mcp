@@ -7,6 +7,7 @@ import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -53,6 +54,10 @@ final class SetHashtags implements Tool {
     Set<String> remove = hashtags(args, "remove");
     if (add.isEmpty() && remove.isEmpty()) {
       throw new BadRequestException("Give at least one hashtag in \"add\" or \"remove\"");
+    }
+    // Gerrit would add it when absent and remove it when present: a retry would undo the call.
+    if (!Collections.disjoint(add, remove)) {
+      throw new BadRequestException("The same hashtag is in both \"add\" and \"remove\"");
     }
     Lookup.change(gApi, args).setHashtags(new HashtagsInput(add, remove));
     JsonObject result = new JsonObject();

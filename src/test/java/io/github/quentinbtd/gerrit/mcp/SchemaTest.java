@@ -44,6 +44,13 @@ public class SchemaTest {
   }
 
   @Test
+  public void labelsAreTrimmedAsGerritDoes() throws Exception {
+    assertThat(Schema.label("topic", " \u00a0my topic\n")).isEqualTo("my topic");
+    assertThrows(BadRequestException.class, () -> Schema.label("topic", "\u00a0"));
+    assertThrows(BadRequestException.class, () -> Schema.label("topic", "a\nb"));
+  }
+
+  @Test
   public void acceptsValidArguments() throws Exception {
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\",\"limit\":5}"));
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\"}"));

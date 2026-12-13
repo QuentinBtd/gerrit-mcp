@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.google.common.base.CharMatcher;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -122,11 +123,12 @@ final class Schema {
 
   /**
    * A short label (a topic, a hashtag) exactly as Gerrit will store it. Gerrit trims such values
-   * and turns control characters into spaces: the first is done here so that tools can report the
-   * stored value, the second is refused because the result would not be what was asked for.
+   * and turns control characters into spaces: the first is done here, at least as widely as Gerrit
+   * does, so that tools can report the stored value; the second is refused because the result would
+   * not be what was asked for.
    */
   static String label(String name, String value) throws BadRequestException {
-    String label = value.trim();
+    String label = CharMatcher.whitespace().trimFrom(value);
     if (label.isEmpty()) {
       throw new BadRequestException("Argument " + name + " must not be empty");
     }
