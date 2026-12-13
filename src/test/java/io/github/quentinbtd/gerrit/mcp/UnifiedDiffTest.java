@@ -21,7 +21,7 @@ public class UnifiedDiffTest {
             change(List.of("old17"), null),
             common(lines(18, 30)), // long gap: the hunk ends after three lines
             change(null, List.of("added")),
-            common(lines(31, 32)));
+            common(List.of("l31", "l32", ""))); // the file ends with a newline
     assertThat(UnifiedDiff.render(diff))
         .isEqualTo(
             String.join(
@@ -60,17 +60,17 @@ public class UnifiedDiffTest {
     DiffInfo diff = new DiffInfo();
     ContentEntry skip = new ContentEntry();
     skip.skip = 40;
-    diff.content = List.of(skip, common(lines(41, 42)), change(List.of("x"), List.of("y")));
+    diff.content = List.of(skip, common(lines(41, 42)), change(List.of("x", ""), List.of("y", "")));
     assertThat(UnifiedDiff.render(diff)).isEqualTo("@@ -41,3 +41,3 @@\n l41\n l42\n-x\n+y\n");
   }
 
   @Test
   public void addedAndDeletedFilesUseZeroRanges() {
     DiffInfo added = new DiffInfo();
-    added.content = List.of(change(null, List.of("one", "two")));
+    added.content = List.of(change(null, List.of("one", "two", "")));
     assertThat(UnifiedDiff.render(added)).isEqualTo("@@ -0,0 +1,2 @@\n+one\n+two\n");
     DiffInfo deleted = new DiffInfo();
-    deleted.content = List.of(change(List.of("one"), null));
+    deleted.content = List.of(change(List.of("one", ""), null));
     assertThat(UnifiedDiff.render(deleted)).isEqualTo("@@ -1,1 +0,0 @@\n-one\n");
   }
 
@@ -87,9 +87,37 @@ public class UnifiedDiffTest {
   }
 
   @Test
+  public void missingFinalNewlineIsMarked() {
+    // "hello" becomes "hello\n": Gerrit reports the line as common and adds an empty line.
+    DiffInfo added = new DiffInfo();
+    added.content = List.of(common(List.of("hello")), change(null, List.of("")));
+    assertThat(UnifiedDiff.render(added))
+        .isEqualTo("@@ -1,1 +1,1 @@\n-hello\n\\ No newline at end of file\n+hello\n");
+    // The reverse.
+    DiffInfo removed = new DiffInfo();
+    removed.content = List.of(common(List.of("one", "hello")), change(List.of(""), null));
+    assertThat(UnifiedDiff.render(removed))
+        .isEqualTo("@@ -1,2 +1,2 @@\n one\n-hello\n+hello\n\\ No newline at end of file\n");
+    // Neither side ends with a newline and the last line is unchanged.
+    DiffInfo both = new DiffInfo();
+    both.content = List.of(change(List.of("one"), List.of("ONE")), common(List.of("two")));
+    assertThat(UnifiedDiff.render(both))
+        .isEqualTo("@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n\\ No newline at end of file\n");
+  }
+
+  @Test
+  public void appendedEmptyLineIsARealLine() {
+    // "x\n" becomes "x\n\ny\n": the common empty line is the old file's end, not a line.
+    DiffInfo diff = new DiffInfo();
+    diff.content = List.of(common(List.of("x", "")), change(null, List.of("y", "")));
+    assertThat(UnifiedDiff.render(diff)).isEqualTo("@@ -1,1 +1,3 @@\n x\n+\n+y\n");
+  }
+
+  @Test
   public void binaryAndUnchangedFilesHaveNoHunks() {
     DiffInfo binary = new DiffInfo();
-    binary.diffHeader = List.of("diff --git a/i.png b/i.png");
+    // Gerrit's header already says so.
+    binary.diffHeader = List.of("diff --git a/i.png b/i.png", "Binary files differ");
     binary.binary = true;
     assertThat(UnifiedDiff.render(binary))
         .isEqualTo("diff --git a/i.png b/i.png\nBinary files differ\n");

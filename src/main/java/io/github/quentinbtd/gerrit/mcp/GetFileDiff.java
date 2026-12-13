@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.client.DiffPreferencesInfo.Whitespace;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -54,6 +55,8 @@ final class GetFileDiff implements Tool {
       throw new ResourceNotFoundException(
           "the revision does not modify a file with this path; see list_change_files");
     }
-    return UnifiedDiff.render(revision.file(path).diff());
+    // Exact comparison: a reviewer must see indentation changes.
+    return UnifiedDiff.render(
+        revision.file(path).diffRequest().withWhitespace(Whitespace.IGNORE_NONE).get());
   }
 }

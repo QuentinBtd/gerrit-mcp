@@ -471,6 +471,48 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void getFileDiffShowsWhitespaceOnlyChanges() throws Exception {
+    String diff = diffOfEdit("if a:\n    b()\n    c()\n", "if a:\n    b()\nc()\n");
+    assertThat(diff).contains("@@ -1,3 +1,3 @@\n if a:\n     b()\n-    c()\n+c()\n");
+  }
+
+  @Test
+  public void getFileDiffMarksAMissingFinalNewline() throws Exception {
+    assertThat(diffOfEdit("hello", "hello\n"))
+        .endsWith("@@ -1,1 +1,1 @@\n-hello\n\\ No newline at end of file\n+hello\n");
+    assertThat(diffOfEdit("one\nhello\n", "one\nhello"))
+        .endsWith("@@ -1,2 +1,2 @@\n one\n-hello\n+hello\n\\ No newline at end of file\n");
+    assertThat(diffOfEdit("one\ntwo", "ONE\ntwo"))
+        .endsWith("@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n\\ No newline at end of file\n");
+  }
+
+  @Test
+  public void getFileDiffOfABinaryFileSaysSoOnce() throws Exception {
+    String diff = diffOfEdit("\u0000\u0001binary", "\u0000\u0002binary");
+    assertThat(diff).contains("Binary files");
+    assertThat(diff.indexOf("Binary files")).isEqualTo(diff.lastIndexOf("Binary files"));
+    assertThat(diff).doesNotContain("@@");
+  }
+
+  /** Pushes a change creating f.txt, then a change on top editing it; returns the edit's diff. */
+  private String diffOfEdit(String before, String after) throws Exception {
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Create", "f.txt", before)
+        .to("refs/for/master")
+        .assertOkStatus();
+    PushOneCommit.Result edit =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Edit", "f.txt", after)
+            .to("refs/for/master");
+    edit.assertOkStatus();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(edit.getChange().getId().get()));
+    args.addProperty("file_path", "f.txt");
+    String diff = toolText(adminRestSession, "get_file_diff", args);
+    return diff;
+  }
+
+  @Test
   @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "300")
   public void getFileDiffIsTruncatedWithANotice() throws Exception {
     PushOneCommit.Result pushed =
