@@ -27,11 +27,13 @@ final class ListChangeComments implements Tool {
   @Override
   public String description() {
     return "Lists the published inline comments of a change, on all its revisions (patch sets),"
-        + " ordered by date. Each comment has its \"path\", \"patch_set\", \"line\" or \"range\","
-        + " \"author\", \"message\", and \"unresolved\" for the state of its thread; a reply names"
-        + " its parent in \"in_reply_to\". Draft comments are not included; review messages"
-        + " without a file location are in get_change_details. Long lists are paged: when"
-        + " \"truncated\" is true, call again with \"start\" set to \"next_start\".";
+        + " ordered by date. Each comment has its \"path\", \"patch_set\", \"author\" and"
+        + " \"message\", and a \"line\" or \"range\" unless it is about the whole file. A reply"
+        + " names its parent in \"in_reply_to\". \"unresolved\" is what that comment set: a"
+        + " thread is unresolved when its latest comment says so, so read the replies, on every"
+        + " page. Draft comments are not included; review messages without a file location are"
+        + " in get_change_details. Long lists are paged: when \"truncated\" is true, call again"
+        + " with \"start\" set to \"next_start\".";
   }
 
   @Override
