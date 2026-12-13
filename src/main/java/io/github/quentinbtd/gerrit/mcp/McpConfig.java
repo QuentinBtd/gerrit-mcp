@@ -20,4 +20,10 @@ final class McpConfig {
     maxResults = Math.max(1, config.getInt("maxResults", 50));
     maxDiffBytes = Math.max(1, config.getInt("maxDiffBytes", 200_000));
   }
+
+  McpConfig(boolean enabled, int maxResults, int maxDiffBytes) {
+    this.enabled = enabled;
+    this.maxResults = maxResults;
+    this.maxDiffBytes = maxDiffBytes;
+  }
 }

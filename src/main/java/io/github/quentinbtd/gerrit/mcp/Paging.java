@@ -5,7 +5,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /** Builds list results that stay valid JSON within the configured limits. */
 final class Paging {
@@ -42,11 +44,19 @@ final class Paging {
     return result;
   }
 
-  /** Pages a complete in-memory list: at most plugin.mcp.maxResults items from {@code start}. */
-  static JsonObject slice(McpConfig config, String field, List<?> all, int start) {
+  /**
+   * Pages a complete in-memory list: at most plugin.mcp.maxResults items from {@code start}, each
+   * converted by {@code render} to the value to serialize. Only the returned page is rendered.
+   */
+  static <T> JsonObject slice(
+      McpConfig config, String field, List<T> all, int start, Function<T, ?> render) {
     int from = Math.min(start, all.size());
-    int to = Math.min(all.size(), from + config.maxResults);
-    return page(config, field, all.subList(from, to), from, to < all.size());
+    int to = from + Math.min(config.maxResults, all.size() - from);
+    List<Object> items = new ArrayList<>();
+    for (T item : all.subList(from, to)) {
+      items.add(render.apply(item));
+    }
+    return page(config, field, items, from, to < all.size());
   }
 
   private Paging() {}
