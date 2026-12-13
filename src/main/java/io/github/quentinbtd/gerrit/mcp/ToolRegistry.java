@@ -30,7 +30,8 @@ final class ToolRegistry {
       ListChangeFiles listChangeFiles,
       GetFileDiff getFileDiff,
       GetFileContent getFileContent,
-      ListChangeComments listChangeComments) {
+      ListChangeComments listChangeComments,
+      GetRelatedChanges getRelatedChanges) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -40,7 +41,8 @@ final class ToolRegistry {
             listChangeFiles,
             getFileDiff,
             getFileContent,
-            listChangeComments)) {
+            listChangeComments,
+            getRelatedChanges)) {
       tools.put(tool.name(), tool);
     }
   }

@@ -46,7 +46,8 @@ public class McpIT extends LightweightPluginDaemonTest {
     "list_change_files",
     "get_file_diff",
     "get_file_content",
-    "list_change_comments"
+    "list_change_comments",
+    "get_related_changes"
   };
 
   /** The revision tools that also require file_path. */
@@ -222,7 +223,8 @@ public class McpIT extends LightweightPluginDaemonTest {
             "list_change_files",
             "get_file_diff",
             "get_file_content",
-            "list_change_comments")
+            "list_change_comments",
+            "get_related_changes")
         .inOrder();
   }
 
@@ -635,6 +637,34 @@ public class McpIT extends LightweightPluginDaemonTest {
     }
     assertThat(messages).containsExactly("first", "second", "third");
     assertThat(last.has("truncated")).isFalse();
+  }
+
+  @Test
+  public void getRelatedChangesReturnsTheChain() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    assertThat(toolText(adminRestSession, "get_related_changes", args))
+        .isEqualTo("{\"changes\":[]}");
+
+    PushOneCommit.Result child =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Child", "child.txt", "child\n")
+            .to("refs/for/master");
+    child.assertOkStatus();
+    JsonArray related =
+        JsonParser.parseString(toolText(adminRestSession, "get_related_changes", args))
+            .getAsJsonObject()
+            .getAsJsonArray("changes");
+    List<String> numbers = new ArrayList<>();
+    for (JsonElement entry : related) {
+      numbers.add(entry.getAsJsonObject().get("_change_number").getAsString());
+      assertThat(entry.getAsJsonObject().get("status").getAsString()).isEqualTo("NEW");
+    }
+    // Newest first, as in the Gerrit UI.
+    assertThat(numbers)
+        .containsExactly(
+            Integer.toString(child.getChange().getId().get()), args.get("change_id").getAsString())
+        .inOrder();
   }
 
   @Test
