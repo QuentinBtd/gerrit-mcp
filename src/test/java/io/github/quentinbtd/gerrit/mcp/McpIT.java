@@ -1,0 +1,361 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import static com.google.common.truth.Truth.assertThat;
+import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.allowCapability;
+import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.block;
+import static com.google.gerrit.server.group.SystemGroupBackend.REGISTERED_USERS;
+
+import com.google.gerrit.acceptance.LightweightPluginDaemonTest;
+import com.google.gerrit.acceptance.RestResponse;
+import com.google.gerrit.acceptance.RestSession;
+import com.google.gerrit.acceptance.TestPlugin;
+import com.google.gerrit.acceptance.config.GerritConfig;
+import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
+import com.google.gerrit.entities.Permission;
+import com.google.gerrit.entities.Project;
+import com.google.gerrit.extensions.common.ChangeInput;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.inject.Inject;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.http.client.fluent.Request;
+import org.apache.http.entity.ContentType;
+import org.apache.http.message.BasicHeader;
+import org.junit.Test;
+
+@TestPlugin(
+    name = "mcp",
+    sysModule = "io.github.quentinbtd.gerrit.mcp.Module",
+    httpModule = "io.github.quentinbtd.gerrit.mcp.HttpModule")
+public class McpIT extends LightweightPluginDaemonTest {
+  private static final String ENDPOINT = "/plugins/mcp/mcp";
+
+  @Inject private ProjectOperations projectOperations;
+
+  @Test
+  public void anonymousRequestGets401() throws Exception {
+    RestResponse response = anonymousRestSession.post(ENDPOINT, rpc("ping", null));
+    response.assertStatus(401);
+    assertThat(response.getHeader("WWW-Authenticate")).startsWith("Basic");
+    // The authenticated prefix must not let an anonymous request through either.
+    anonymousRestSession
+        .execute(
+            Request.Post(anonymousRestSession.url() + "/a" + ENDPOINT)
+                .bodyString(rpc("ping", null).toString(), ContentType.APPLICATION_JSON))
+        .assertStatus(401);
+  }
+
+  @Test
+  public void userWithoutTheCapabilityGets403() throws Exception {
+    userRestSession.post(ENDPOINT, rpc("ping", null)).assertStatus(403);
+    grantUseMcp();
+    userRestSession.post(ENDPOINT, rpc("ping", null)).assertOK();
+  }
+
+  @Test
+  public void administratorHasTheCapability() throws Exception {
+    assertThat(result(adminRestSession, "ping", null).size()).isEqualTo(0);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.enabled", value = "false")
+  public void disabledEndpointAnswers404() throws Exception {
+    adminRestSession.post(ENDPOINT, rpc("ping", null)).assertNotFound();
+  }
+
+  @Test
+  public void onlyPostIsAllowed() throws Exception {
+    RestResponse get = adminRestSession.get(ENDPOINT);
+    get.assertMethodNotAllowed();
+    assertThat(get.getHeader("Allow")).isEqualTo("POST");
+    adminRestSession.delete(ENDPOINT).assertMethodNotAllowed();
+  }
+
+  @Test
+  public void foreignOriginIsRefused() throws Exception {
+    adminRestSession
+        .postWithHeaders(
+            ENDPOINT, rpc("ping", null), new BasicHeader("Origin", "https://evil.example"))
+        .assertForbidden();
+    adminRestSession
+        .postWithHeaders(ENDPOINT, rpc("ping", null), new BasicHeader("Origin", "null"))
+        .assertForbidden();
+    String own = canonicalWebUrl.get().replaceAll("/$", "");
+    adminRestSession
+        .postWithHeaders(ENDPOINT, rpc("ping", null), new BasicHeader("Origin", own))
+        .assertOK();
+  }
+
+  @Test
+  public void nonJsonContentTypeIsRefused() throws Exception {
+    adminRestSession
+        .execute(
+            Request.Post(adminRestSession.url() + "/a" + ENDPOINT)
+                .bodyString(rpc("ping", null).toString(), ContentType.TEXT_PLAIN))
+        .assertStatus(415);
+  }
+
+  @Test
+  public void unsupportedProtocolVersionHeaderIsRefused() throws Exception {
+    adminRestSession
+        .postWithHeaders(
+            ENDPOINT, rpc("ping", null), new BasicHeader("MCP-Protocol-Version", "1999-01-01"))
+        .assertBadRequest();
+    adminRestSession
+        .postWithHeaders(
+            ENDPOINT, rpc("ping", null), new BasicHeader("MCP-Protocol-Version", "2025-06-18"))
+        .assertOK();
+  }
+
+  @Test
+  public void initializeNegotiatesTheProtocolVersion() throws Exception {
+    JsonObject params = new JsonObject();
+    params.addProperty("protocolVersion", "2025-06-18");
+    JsonObject result = result(adminRestSession, "initialize", params);
+    assertThat(result.get("protocolVersion").getAsString()).isEqualTo("2025-06-18");
+    assertThat(result.getAsJsonObject("capabilities").has("tools")).isTrue();
+    assertThat(result.getAsJsonObject("serverInfo").get("name").getAsString())
+        .isEqualTo("gerrit-mcp");
+
+    params.addProperty("protocolVersion", "1999-01-01");
+    assertThat(result(adminRestSession, "initialize", params).get("protocolVersion").getAsString())
+        .isEqualTo(McpServlet.PROTOCOL_VERSIONS.get(0));
+  }
+
+  @Test
+  public void responsesAreJsonWithoutASession() throws Exception {
+    RestResponse response = adminRestSession.post(ENDPOINT, rpc("initialize", null));
+    response.assertOK();
+    assertThat(response.getHeader("Content-Type")).startsWith("application/json");
+    assertThat(response.getHeader("Mcp-Session-Id")).isNull();
+  }
+
+  @Test
+  public void notificationIsAcceptedWithoutABody() throws Exception {
+    JsonObject notification = rpc("notifications/initialized", null);
+    notification.remove("id");
+    RestResponse response = adminRestSession.post(ENDPOINT, notification);
+    response.assertStatus(202);
+    assertThat(response.getEntityContent()).isEmpty();
+  }
+
+  @Test
+  public void protocolErrorsAreJsonRpcErrors() throws Exception {
+    RestResponse malformed =
+        adminRestSession.execute(
+            Request.Post(adminRestSession.url() + "/a" + ENDPOINT)
+                .bodyString("{not json", ContentType.APPLICATION_JSON));
+    malformed.assertBadRequest();
+    assertThat(errorCode(malformed)).isEqualTo(JsonRpc.PARSE_ERROR);
+
+    RestResponse batch = adminRestSession.post(ENDPOINT, new JsonArray());
+    batch.assertBadRequest();
+    assertThat(errorCode(batch)).isEqualTo(JsonRpc.INVALID_REQUEST);
+
+    RestResponse unknown = adminRestSession.post(ENDPOINT, rpc("resources/list", null));
+    unknown.assertOK();
+    assertThat(errorCode(unknown)).isEqualTo(JsonRpc.METHOD_NOT_FOUND);
+  }
+
+  @Test
+  public void toolsListHasOnlyReadTools() throws Exception {
+    JsonArray tools = result(adminRestSession, "tools/list", null).getAsJsonArray("tools");
+    List<String> names = new ArrayList<>();
+    for (JsonElement tool : tools) {
+      JsonObject t = tool.getAsJsonObject();
+      names.add(t.get("name").getAsString());
+      assertThat(t.get("description").getAsString()).isNotEmpty();
+      assertThat(t.getAsJsonObject("inputSchema").get("type").getAsString()).isEqualTo("object");
+    }
+    assertThat(names).containsExactly("query_changes", "get_change_details").inOrder();
+  }
+
+  @Test
+  public void writeToolIsRefused() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", "1");
+    args.addProperty("topic", "t");
+    RestResponse response = adminRestSession.post(ENDPOINT, toolCall("set_topic", args));
+    response.assertOK();
+    assertThat(errorCode(response)).isEqualTo(JsonRpc.INVALID_PARAMS);
+  }
+
+  @Test
+  public void queryChangesHidesChangesOfInvisibleProjects() throws Exception {
+    grantUseMcp();
+    Project.NameKey hidden = projectOperations.newProject().create();
+    gApi.changes().create(new ChangeInput(hidden.get(), "master", "Hidden subject"));
+    gApi.changes().create(new ChangeInput(project.get(), "master", "Visible subject"));
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "status:open");
+
+    // Both are found while the project is readable, so the query itself matches them.
+    assertThat(toolText(userRestSession, "query_changes", args)).contains("Hidden subject");
+
+    projectOperations
+        .project(hidden)
+        .forUpdate()
+        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
+        .update();
+    String text = toolText(userRestSession, "query_changes", args);
+    assertThat(text).contains("Visible subject");
+    assertThat(text).doesNotContain("Hidden subject");
+    assertThat(text).doesNotContain(hidden.get());
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxResults", value = "1")
+  public void queryChangesIsCappedAndPaged() throws Exception {
+    gApi.changes().create(new ChangeInput(project.get(), "master", "First subject"));
+    gApi.changes().create(new ChangeInput(project.get(), "master", "Second subject"));
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "status:open");
+    args.addProperty("limit", 10);
+
+    JsonObject page =
+        JsonParser.parseString(toolText(adminRestSession, "query_changes", args)).getAsJsonObject();
+    assertThat(page.getAsJsonArray("changes").size()).isEqualTo(1);
+    assertThat(page.get("truncated").getAsBoolean()).isTrue();
+    assertThat(page.get("next_start").getAsInt()).isEqualTo(1);
+    assertThat(page.toString()).contains("Second subject");
+
+    args.addProperty("start", 1);
+    JsonObject last =
+        JsonParser.parseString(toolText(adminRestSession, "query_changes", args)).getAsJsonObject();
+    assertThat(last.toString()).contains("First subject");
+    assertThat(last.has("truncated")).isFalse();
+  }
+
+  @Test
+  public void invalidArgumentsAndQueriesAreToolErrors() throws Exception {
+    JsonObject missing = toolResult(adminRestSession, "query_changes", new JsonObject());
+    assertThat(missing.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(missing)).isEqualTo("Bad request: Missing required argument: query");
+
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "nosuchoperator:x");
+    JsonObject invalid = toolResult(adminRestSession, "query_changes", args);
+    assertThat(invalid.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(invalid)).startsWith("Bad request: ");
+  }
+
+  @Test
+  public void getChangeDetailsReturnsTheChange() throws Exception {
+    int number =
+        gApi.changes().create(new ChangeInput(project.get(), "master", "A subject")).get()._number;
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(number));
+    JsonObject result = toolResult(adminRestSession, "get_change_details", args);
+    assertThat(result.get("isError").getAsBoolean()).isFalse();
+    JsonObject change = JsonParser.parseString(text(result)).getAsJsonObject();
+    assertThat(change.get("_number").getAsInt()).isEqualTo(number);
+    assertThat(change.get("subject").getAsString()).isEqualTo("A subject");
+    assertThat(change.has("current_revision")).isTrue();
+    assertThat(change.has("messages")).isTrue();
+    assertThat(change.getAsJsonObject("owner").get("username").getAsString())
+        .isEqualTo(admin.username());
+  }
+
+  @Test
+  public void getChangeDetailsOfAnInvisibleOrMissingChangeIsAToolError() throws Exception {
+    grantUseMcp();
+    Project.NameKey hidden = projectOperations.newProject().create();
+    int number =
+        gApi.changes()
+            .create(new ChangeInput(hidden.get(), "master", "Hidden subject"))
+            .get()
+            ._number;
+    projectOperations
+        .project(hidden)
+        .forUpdate()
+        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
+        .update();
+    for (String id : new String[] {Integer.toString(number), "999999"}) {
+      JsonObject args = new JsonObject();
+      args.addProperty("change_id", id);
+      JsonObject result = toolResult(userRestSession, "get_change_details", args);
+      assertThat(result.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(result)).startsWith("Not found: ");
+      assertThat(text(result)).doesNotContain("Hidden subject");
+    }
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "80")
+  public void longOutputIsTruncatedWithANotice() throws Exception {
+    int number =
+        gApi.changes().create(new ChangeInput(project.get(), "master", "A subject")).get()._number;
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(number));
+    String text = toolText(adminRestSession, "get_change_details", args);
+    assertThat(text).contains("\n[truncated: ");
+    assertThat(text).endsWith("limit is 80 bytes]");
+  }
+
+  private void grantUseMcp() {
+    projectOperations
+        .allProjectsForUpdate()
+        .add(allowCapability("mcp-useMcp").group(REGISTERED_USERS))
+        .update();
+  }
+
+  private static JsonObject rpc(String method, JsonObject params) {
+    JsonObject request = new JsonObject();
+    request.addProperty("jsonrpc", "2.0");
+    request.addProperty("id", 1);
+    request.addProperty("method", method);
+    if (params != null) {
+      request.add("params", params);
+    }
+    return request;
+  }
+
+  private static JsonObject toolCall(String name, JsonObject args) {
+    JsonObject params = new JsonObject();
+    params.addProperty("name", name);
+    params.add("arguments", args);
+    return rpc("tools/call", params);
+  }
+
+  private static JsonObject result(RestSession session, String method, JsonObject params)
+      throws Exception {
+    RestResponse response = session.post(ENDPOINT, rpc(method, params));
+    response.assertOK();
+    JsonObject reply = JsonParser.parseString(response.getEntityContent()).getAsJsonObject();
+    assertThat(reply.get("id").getAsInt()).isEqualTo(1);
+    assertThat(reply.has("error")).isFalse();
+    return reply.getAsJsonObject("result");
+  }
+
+  private static JsonObject toolResult(RestSession session, String name, JsonObject args)
+      throws Exception {
+    JsonObject params = new JsonObject();
+    params.addProperty("name", name);
+    params.add("arguments", args);
+    return result(session, "tools/call", params);
+  }
+
+  private static String toolText(RestSession session, String name, JsonObject args)
+      throws Exception {
+    JsonObject result = toolResult(session, name, args);
+    assertThat(result.get("isError").getAsBoolean()).isFalse();
+    return text(result);
+  }
+
+  private static String text(JsonObject toolResult) {
+    JsonObject content = toolResult.getAsJsonArray("content").get(0).getAsJsonObject();
+    assertThat(content.get("type").getAsString()).isEqualTo("text");
+    return content.get("text").getAsString();
+  }
+
+  private static int errorCode(RestResponse response) throws Exception {
+    return JsonParser.parseString(response.getEntityContent())
+        .getAsJsonObject()
+        .getAsJsonObject("error")
+        .get("code")
+        .getAsInt();
+  }
+}

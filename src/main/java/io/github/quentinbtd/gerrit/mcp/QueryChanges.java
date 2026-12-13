@@ -1,0 +1,79 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.client.ListChangesOption;
+import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonObject;
+import com.google.inject.Inject;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class QueryChanges implements Tool {
+  private final GerritApi gApi;
+  private final McpConfig config;
+
+  @Inject
+  QueryChanges(GerritApi gApi, McpConfig config) {
+    this.gApi = gApi;
+    this.config = config;
+  }
+
+  @Override
+  public String name() {
+    return "query_changes";
+  }
+
+  @Override
+  public String description() {
+    return "Searches Gerrit changes with a Gerrit search query and returns the matching changes as"
+        + " ChangeInfo JSON entities (number, project, branch, subject, status, owner, updated,"
+        + " ...). Only changes visible to the calling user are returned. When more changes match"
+        + " than were returned, the result has \"truncated\": true and \"next_start\": pass that"
+        + " value as start to get the next page.";
+  }
+
+  @Override
+  public JsonObject inputSchema() {
+    return new Schema()
+        .string(
+            "query",
+            "Gerrit search query, with the same operators as the web UI search box. Examples:"
+                + " \"status:open owner:self\", \"is:open reviewer:self -is:wip\","
+                + " \"project:my/project branch:main status:merged after:2026-01-01\","
+                + " \"change:12345\", \"topic:my-topic\", \"message:word\".")
+        .integer(
+            "limit",
+            "Maximum number of changes to return. Capped by the server (plugin.mcp.maxResults),"
+                + " which is also the default.",
+            1)
+        .integer("start", "Number of changes to skip, for paging. Default 0.", 0)
+        .required("query")
+        .build();
+  }
+
+  @Override
+  public Object call(JsonObject args) throws RestApiException {
+    int limit = config.maxResults;
+    if (args.has("limit")) {
+      limit = Math.min(limit, args.get("limit").getAsInt());
+    }
+    int start = args.has("start") ? args.get("start").getAsInt() : 0;
+    List<ChangeInfo> changes =
+        gApi.changes()
+            .query(args.get("query").getAsString())
+            .withLimit(limit)
+            .withStart(start)
+            .withOption(ListChangesOption.DETAILED_ACCOUNTS)
+            .get();
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("changes", changes);
+    // Gerrit flags the last change of a page when more changes match the query.
+    if (!changes.isEmpty() && Boolean.TRUE.equals(changes.get(changes.size() - 1)._moreChanges)) {
+      result.put("truncated", true);
+      result.put("next_start", start + changes.size());
+    }
+    return result;
+  }
+}

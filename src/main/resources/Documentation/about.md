@@ -1,0 +1,23 @@
+A Model Context Protocol (MCP) server built into Gerrit, so AI agents can read code reviews
+with nothing to install on the user's machine.
+
+## What users get
+
+- An MCP endpoint at `/a/plugins/@PLUGIN@/mcp` (Streamable HTTP transport, stateless).
+- Tools to search changes and read their details. Every tool runs as the authenticated user
+  through the Gerrit API: project visibility and ACLs apply exactly as in the web UI.
+
+Agents connect with the endpoint URL and the user's Gerrit HTTP credentials, for example:
+
+```sh
+claude mcp add --transport http gerrit https://review.example.org/a/plugins/@PLUGIN@/mcp \
+  --header "Authorization: Basic <base64 of user:http-password>"
+```
+
+## Access
+
+Authentication is Gerrit's own; the plugin has none. Using the endpoint requires the global
+capability **Use MCP** (`@PLUGIN@-useMcp`), which administrators grant to groups in the
+`All-Projects` access screen. Administrators always have it.
+
+See [configuration](config.md).

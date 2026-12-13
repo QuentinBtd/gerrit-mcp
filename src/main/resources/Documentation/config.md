@@ -1,0 +1,29 @@
+# Configuration
+
+Settings go in `$GERRIT_SITE/etc/gerrit.config`, in the `plugin.@PLUGIN@` section. They are
+read when the plugin starts: restart or reload the plugin after a change.
+
+```ini
+[plugin "@PLUGIN@"]
+    enabled = true
+    maxResults = 50
+    maxDiffBytes = 200000
+```
+
+`plugin.@PLUGIN@.enabled`
+:   When `false`, the endpoint answers `404 Not Found` to every request. Default: `true`.
+
+`plugin.@PLUGIN@.maxResults`
+:   Maximum number of entries a tool returns in one call (for example changes of a search).
+    Tools say when a result was cut and how to get the next page. Minimum `1`. Default: `50`.
+
+`plugin.@PLUGIN@.maxDiffBytes`
+:   Maximum size in bytes of the text a tool returns in one call. Longer output is cut and ends
+    with a `[truncated: ...]` line. Minimum `1`. Default: `200000`.
+
+## Capability
+
+`@PLUGIN@-useMcp` (**Use MCP**)
+:   Required to use the endpoint; requests without it get `403 Forbidden`. Grant it to a group
+    under **Global Capabilities** in the `All-Projects` access screen. Administrators always
+    have it.

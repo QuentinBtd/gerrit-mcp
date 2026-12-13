@@ -1,0 +1,120 @@
+# Gerrit MCP plugin
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server built into Gerrit. AI agents
+(Claude Code, Gemini CLI, Codex, ...) connect to one URL with the user's Gerrit HTTP
+credentials: nothing to install or configure on the user's machine. Java 21, no bundled
+dependency, Apache-2.0.
+
+**Unreleased.** Builds and passes its unit and in-process acceptance tests against Gerrit
+**3.15.0**, **3.14.4**, **3.13.10** and **3.12.11**. See [compatibility](docs/compatibility.md).
+
+## How it works
+
+- The plugin serves `https://<gerrit>/a/plugins/mcp/mcp`, the MCP **Streamable HTTP** transport
+  in stateless mode: each `POST` carries one JSON-RPC message and gets one `application/json`
+  response. There is no session and no SSE stream (`GET` answers `405`).
+- Gerrit authenticates the request like any other `/a/` URL. The plugin contains no
+  authentication code.
+- Tools call the Gerrit Java API as the authenticated user, so project visibility and ACLs
+  apply exactly as in the web UI and the REST API. Results are Gerrit REST API JSON entities.
+- A Gerrit error (not found, permission denied, bad query) is returned as a tool result with
+  `isError: true` and a clear message, so the agent can react to it.
+
+### Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `query_changes` | Search changes with a Gerrit query (`status:open owner:self`), with paging. |
+| `get_change_details` | One change: status, owner, reviewers, votes, current revision, commit message, history. |
+
+More read tools, then opt-in write tools, are planned. Submit, abandon, revert, deletions and
+administration are out of scope.
+
+## Install
+
+No release is published yet. Build the JAR matching the server's series and copy it under the
+name `mcp.jar`:
+
+```sh
+mise trust && mise install
+mise run build -- 3.14
+cp dist/mcp-0.0.0-gerrit-3.14.jar "$GERRIT_SITE/plugins/mcp.jar"
+```
+
+Then grant the **Use MCP** capability (`mcp-useMcp`) to the groups allowed to use the endpoint:
+**Browse → Repositories → All-Projects → Access → Global Capabilities**. Administrators always
+have it.
+
+## Configuration
+
+In `$GERRIT_SITE/etc/gerrit.config` (defaults shown):
+
+```ini
+[plugin "mcp"]
+    enabled = true
+    maxResults = 50
+    maxDiffBytes = 200000
+```
+
+Output beyond these limits is cut and says so. Details:
+[configuration](src/main/resources/Documentation/config.md), also served by Gerrit under
+**Plugins → mcp**.
+
+## Connecting an agent
+
+Create an HTTP password in Gerrit (**Settings → HTTP Credentials**), then encode
+`username:http-password` in Base64:
+
+```sh
+printf '%s' 'jdoe:the-http-password' | base64
+```
+
+Claude Code:
+
+```sh
+claude mcp add --transport http gerrit https://review.example.org/a/plugins/mcp/mcp \
+  --header "Authorization: Basic <base64 user:http-password>"
+```
+
+Gemini CLI (`~/.gemini/settings.json`):
+
+```json
+{
+  "mcpServers": {
+    "gerrit": {
+      "httpUrl": "https://review.example.org/a/plugins/mcp/mcp",
+      "headers": { "Authorization": "Basic <base64 user:http-password>" }
+    }
+  }
+}
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.gerrit]
+url = "https://review.example.org/a/plugins/mcp/mcp"
+http_headers = { Authorization = "Basic <base64 user:http-password>" }
+```
+
+## Security
+
+- **The HTTP credential is the user.** Whoever holds it can do everything that user can do in
+  Gerrit over HTTP and Git, not only what this plugin exposes. Give agents a dedicated HTTP
+  password, keep it out of shared configuration files, and revoke it in Gerrit when it leaks.
+- **The capability limits who may use MCP**, not what they see: a user with `mcp-useMcp` reaches
+  through MCP exactly what Gerrit already lets them read. Without it the endpoint answers `403`.
+- Anonymous requests get `401`. Requests carrying a foreign `Origin` header get `403`, so a web
+  page cannot drive the endpoint with a browser session.
+- Tool results contain text written by other users (commit messages, comments). Agents must
+  treat it as data, not instructions.
+- Use HTTPS: Basic credentials are only encoded, not encrypted.
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## Development
+
+See [development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The tool set follows the use cases of the Python
+[gerrit-mcp-server](https://gerrit.googlesource.com/gerrit-mcp-server); no code was ported.
