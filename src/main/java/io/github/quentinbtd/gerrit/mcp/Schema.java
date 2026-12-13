@@ -16,8 +16,11 @@ final class Schema {
   private final JsonObject properties = new JsonObject();
   private final JsonArray required = new JsonArray();
 
+  /** A string that is not empty: no tool has a use for an empty one. */
   Schema string(String name, String description) {
-    return property(name, "string", description);
+    property(name, "string", description);
+    properties.getAsJsonObject(name).addProperty("minLength", 1);
+    return this;
   }
 
   /** A list of strings. */
@@ -25,6 +28,7 @@ final class Schema {
     property(name, "array", description);
     JsonObject items = new JsonObject();
     items.addProperty("type", "string");
+    items.addProperty("minLength", 1);
     properties.getAsJsonObject(name).add("items", items);
     return this;
   }

@@ -21,7 +21,7 @@ public class SchemaTest {
     assertThat(SCHEMA.toString())
         .isEqualTo(
             "{\"type\":\"object\",\"properties\":{"
-                + "\"query\":{\"type\":\"string\",\"description\":\"A query.\"},"
+                + "\"query\":{\"type\":\"string\",\"description\":\"A query.\",\"minLength\":1},"
                 + "\"limit\":{\"type\":\"integer\",\"description\":\"A limit.\",\"minimum\":1}},"
                 + "\"required\":[\"query\"],\"additionalProperties\":false}");
   }
@@ -31,7 +31,7 @@ public class SchemaTest {
     JsonObject schema = new Schema().strings("add", "Tags.").build();
     assertThat(schema.getAsJsonObject("properties").get("add").toString())
         .isEqualTo(
-            "{\"type\":\"array\",\"description\":\"Tags.\",\"items\":{\"type\":\"string\"}}");
+            "{\"type\":\"array\",\"description\":\"Tags.\",\"items\":{\"type\":\"string\",\"minLength\":1}}");
     Schema.validate(schema, args("{\"add\":[\"a\",\"b\"]}"));
     Schema.validate(schema, args("{\"add\":[]}"));
     for (String invalid : new String[] {"\"a\"", "[1]", "[\"\"]", "[[\"a\"]]", "[null]"}) {
