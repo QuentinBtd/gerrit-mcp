@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.io.IOException;
@@ -44,6 +45,7 @@ final class JsonRpc {
     try {
       // A strict reader: JsonParser would accept unquoted names, comments and trailing data.
       JsonReader reader = new JsonReader(new StringReader(body));
+      reader.setStrictness(Strictness.STRICT);
       root = GSON.getAdapter(JsonElement.class).read(reader);
       if (reader.peek() != JsonToken.END_DOCUMENT) {
         throw new IOException("trailing data");
@@ -57,13 +59,13 @@ final class JsonRpc {
     }
     JsonObject message = root.getAsJsonObject();
     JsonElement id = message.get("id");
-    boolean validId = id != null && id.isJsonPrimitive() && !id.getAsJsonPrimitive().isBoolean();
+    boolean validId = isString(id) || isInteger(id);
     JsonElement replyId = validId ? id : null;
     if (!isString(message.get("jsonrpc")) || !message.get("jsonrpc").getAsString().equals("2.0")) {
       throw new Error(INVALID_REQUEST, "Invalid request: jsonrpc must be \"2.0\"", replyId);
     }
     if (id != null && !validId) {
-      throw new Error(INVALID_REQUEST, "Invalid request: id must be a string or a number", null);
+      throw new Error(INVALID_REQUEST, "Invalid request: id must be a string or an integer", null);
     }
     if (!isString(message.get("method"))) {
       throw new Error(INVALID_REQUEST, "Invalid request: method must be a string", replyId);
@@ -102,6 +104,17 @@ final class JsonRpc {
 
   static boolean isString(JsonElement e) {
     return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString();
+  }
+
+  private static boolean isInteger(JsonElement e) {
+    try {
+      return e != null
+          && e.isJsonPrimitive()
+          && e.getAsJsonPrimitive().isNumber()
+          && e.getAsBigDecimal().stripTrailingZeros().scale() <= 0;
+    } catch (NumberFormatException notANumber) {
+      return false;
+    }
   }
 
   private JsonRpc() {}

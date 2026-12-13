@@ -104,8 +104,10 @@ http_headers = { Authorization = "Basic <base64 user:http-password>" }
   password, keep it out of shared configuration files, and revoke it in Gerrit when it leaks.
 - **The capability limits who may use MCP**, not what they see: a user with `mcp-useMcp` reaches
   through MCP exactly what Gerrit already lets them read. Without it the endpoint answers `403`.
-- Anonymous requests get `401`. Requests carrying a foreign `Origin` header get `403`, so a web
-  page cannot drive the endpoint with a browser session.
+- Anonymous requests get `401`. Requests carrying an `Origin` header other than the origin of
+  `gerrit.canonicalWebUrl` get `403`, so a web page cannot drive the endpoint with a browser
+  session. Without `gerrit.canonicalWebUrl`, every request carrying an `Origin` is refused;
+  command-line agents do not send one.
 - Tool results contain text written by other users (commit messages, comments). Agents must
   treat it as data, not instructions.
 - Use HTTPS: Basic credentials are only encoded, not encrypted.

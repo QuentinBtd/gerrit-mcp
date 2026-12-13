@@ -31,6 +31,7 @@ def main(path, version, release):
             "Documentation/about.md",
             "Documentation/config.md",
             "io/github/quentinbtd/gerrit/mcp/Module.class",
+            "io/github/quentinbtd/gerrit/mcp/HttpModule.class",
         ]:
             if name not in names:
                 raise SystemExit(f"missing {name}")

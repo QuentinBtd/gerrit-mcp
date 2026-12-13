@@ -6,8 +6,6 @@ import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
-import com.google.gerrit.json.OutputFormat;
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -20,8 +18,6 @@ import java.util.Map;
 final class ToolRegistry {
   private static final FluentLogger logger = FluentLogger.forEnclosingClass();
 
-  // The REST API's own serializer, so tool results look like the documented REST entities.
-  private final Gson gson = OutputFormat.JSON_COMPACT.newGson();
   private final Map<String, Tool> tools = new LinkedHashMap<>();
   private final McpConfig config;
 
@@ -59,7 +55,7 @@ final class ToolRegistry {
     boolean failed = false;
     try {
       Schema.validate(tool.inputSchema(), args);
-      text = gson.toJson(tool.call(args));
+      text = Tool.GSON.toJson(tool.call(args));
     } catch (RestApiException e) {
       failed = true;
       text = label(e) + ": " + e.getMessage();

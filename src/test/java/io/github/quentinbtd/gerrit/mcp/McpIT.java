@@ -13,6 +13,8 @@ import com.google.gerrit.acceptance.config.GerritConfig;
 import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
 import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
+import com.google.gerrit.extensions.api.projects.ConfigInput;
+import com.google.gerrit.extensions.client.ProjectState;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -99,6 +101,27 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void lookAlikeJsonContentTypeIsRefused() throws Exception {
+    adminRestSession
+        .execute(
+            Request.Post(adminRestSession.url() + "/a" + ENDPOINT)
+                .bodyString(rpc("ping", null).toString(), ContentType.create("application/jsonp")))
+        .assertStatus(415);
+  }
+
+  @Test
+  public void malformedUtf8IsAParseError() throws Exception {
+    byte[] body = rpc("ping", null).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    body[body.length - 3] = (byte) 0xFF;
+    RestResponse response =
+        adminRestSession.execute(
+            Request.Post(adminRestSession.url() + "/a" + ENDPOINT)
+                .bodyByteArray(body, ContentType.APPLICATION_JSON));
+    response.assertBadRequest();
+    assertThat(errorCode(response)).isEqualTo(JsonRpc.PARSE_ERROR);
+  }
+
+  @Test
   public void unsupportedProtocolVersionHeaderIsRefused() throws Exception {
     adminRestSession
         .postWithHeaders(
@@ -120,9 +143,13 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(result.getAsJsonObject("serverInfo").get("name").getAsString())
         .isEqualTo("gerrit-mcp");
 
-    params.addProperty("protocolVersion", "1999-01-01");
-    assertThat(result(adminRestSession, "initialize", params).get("protocolVersion").getAsString())
-        .isEqualTo(McpServlet.PROTOCOL_VERSIONS.get(0));
+    // 2025-03-26 requires JSON-RPC batches, which this server does not implement.
+    for (String unsupported : new String[] {"1999-01-01", "2025-03-26"}) {
+      params.addProperty("protocolVersion", unsupported);
+      assertThat(
+              result(adminRestSession, "initialize", params).get("protocolVersion").getAsString())
+          .isEqualTo("2025-11-25");
+    }
   }
 
   @Test
@@ -281,6 +308,57 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(text(result)).startsWith("Not found: ");
       assertThat(text(result)).doesNotContain("Hidden subject");
     }
+  }
+
+  @Test
+  public void getChangeDetailsDoesNotRevealAProjectInHiddenState() throws Exception {
+    grantUseMcp();
+    Project.NameKey hidden = projectOperations.newProject().create();
+    int number =
+        gApi.changes()
+            .create(new ChangeInput(hidden.get(), "master", "Hidden subject"))
+            .get()
+            ._number;
+    ConfigInput state = new ConfigInput();
+    state.state = ProjectState.HIDDEN;
+    gApi.projects().name(hidden.get()).config(state);
+
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(number));
+    JsonObject result = toolResult(userRestSession, "get_change_details", args);
+    assertThat(result.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(result)).startsWith("Not found: ");
+    assertThat(text(result)).doesNotContain(hidden.get());
+    assertThat(text(result)).doesNotContain("HIDDEN");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "3000")
+  public void queryChangesKeepsValidJsonAndPagingWithinTheByteLimit() throws Exception {
+    for (int i = 0; i < 8; i++) {
+      gApi.changes().create(new ChangeInput(project.get(), "master", "Subject " + i));
+    }
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "status:open");
+    List<String> subjects = new ArrayList<>();
+    int start = 0;
+    int pages = 0;
+    while (start >= 0) {
+      args.addProperty("start", start);
+      String text = toolText(adminRestSession, "query_changes", args);
+      assertThat(text.length()).isAtMost(3000);
+      JsonObject page = JsonParser.parseString(text).getAsJsonObject();
+      JsonArray changes = page.getAsJsonArray("changes");
+      assertThat(changes.size()).isAtLeast(1);
+      for (JsonElement change : changes) {
+        subjects.add(change.getAsJsonObject().get("subject").getAsString());
+      }
+      start = page.has("truncated") ? page.get("next_start").getAsInt() : -1;
+      pages++;
+    }
+    assertThat(pages).isGreaterThan(1);
+    assertThat(subjects).hasSize(8);
+    assertThat(subjects).containsNoDuplicates();
   }
 
   @Test

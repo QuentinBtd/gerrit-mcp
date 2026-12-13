@@ -1,10 +1,15 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gerrit.json.OutputFormat;
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 /** An MCP tool. Implementations run as the calling user through the Gerrit Java API. */
 interface Tool {
+  /** The REST API's own serializer, so tool results look like the documented REST entities. */
+  Gson GSON = OutputFormat.JSON_COMPACT.newGson();
+
   String name();
 
   String description();

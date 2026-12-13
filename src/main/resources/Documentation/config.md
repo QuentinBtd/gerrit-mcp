@@ -18,8 +18,9 @@ read when the plugin starts: restart or reload the plugin after a change.
     Tools say when a result was cut and how to get the next page. Minimum `1`. Default: `50`.
 
 `plugin.@PLUGIN@.maxDiffBytes`
-:   Maximum size in bytes of the text a tool returns in one call. Longer output is cut and ends
-    with a `[truncated: ...]` line. Minimum `1`. Default: `200000`.
+:   Maximum size in bytes of the text a tool returns in one call. Searches return fewer
+    whole entries and say how to get the next page; other output is cut and ends with a
+    `[truncated: ...]` line added on top of the limit. Minimum `1`. Default: `200000`.
 
 ## Capability
 

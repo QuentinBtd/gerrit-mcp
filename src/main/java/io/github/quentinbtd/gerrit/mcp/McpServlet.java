@@ -6,8 +6,8 @@ import com.google.common.flogger.FluentLogger;
 import com.google.gerrit.extensions.annotations.PluginName;
 import com.google.gerrit.extensions.api.access.PluginPermission;
 import com.google.gerrit.extensions.restapi.AuthException;
-import com.google.gerrit.httpd.CanonicalWebUrl;
 import com.google.gerrit.server.CurrentUser;
+import com.google.gerrit.server.config.GerritServerConfig;
 import com.google.gerrit.server.permissions.PermissionBackend;
 import com.google.gerrit.server.permissions.PermissionBackendException;
 import com.google.gson.JsonElement;
@@ -17,10 +17,13 @@ import com.google.inject.Provider;
 import com.google.inject.Singleton;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.util.List;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import org.eclipse.jgit.lib.Config;
 
 /**
  * The MCP endpoint: Streamable HTTP transport in stateless mode. Every POST carries one JSON-RPC
@@ -31,8 +34,11 @@ final class McpServlet extends HttpServlet {
   private static final long serialVersionUID = 1L;
   private static final FluentLogger logger = FluentLogger.forEnclosingClass();
 
-  /** Protocol revisions that define the Streamable HTTP transport, newest first. */
-  static final List<String> PROTOCOL_VERSIONS = List.of("2025-11-25", "2025-06-18", "2025-03-26");
+  /**
+   * Supported protocol revisions, newest first. 2025-03-26 also defines this transport but requires
+   * JSON-RPC batches, which later revisions removed and this server does not implement.
+   */
+  static final List<String> PROTOCOL_VERSIONS = List.of("2025-11-25", "2025-06-18");
 
   private static final int MAX_BODY_BYTES = 1 << 20;
 
@@ -40,7 +46,7 @@ final class McpServlet extends HttpServlet {
   private final ToolRegistry tools;
   private final Provider<CurrentUser> user;
   private final PermissionBackend permissionBackend;
-  private final CanonicalWebUrl canonicalWebUrl;
+  private final String canonicalWebUrl;
   private final String pluginName;
 
   @Inject
@@ -49,13 +55,13 @@ final class McpServlet extends HttpServlet {
       ToolRegistry tools,
       Provider<CurrentUser> user,
       PermissionBackend permissionBackend,
-      CanonicalWebUrl canonicalWebUrl,
+      @GerritServerConfig Config gerritConfig,
       @PluginName String pluginName) {
     this.config = config;
     this.tools = tools;
     this.user = user;
     this.permissionBackend = permissionBackend;
-    this.canonicalWebUrl = canonicalWebUrl;
+    this.canonicalWebUrl = gerritConfig.getString("gerrit", null, "canonicalWebUrl");
     this.pluginName = pluginName;
   }
 
@@ -68,7 +74,7 @@ final class McpServlet extends HttpServlet {
     // Browsers send Origin on cross-site requests: refusing foreign origins stops a web page
     // from driving the endpoint with the user's session (CSRF, DNS rebinding).
     String origin = req.getHeader("Origin");
-    if (origin != null && !origin.equalsIgnoreCase(ownOrigin(req))) {
+    if (origin != null && !originAllowed(origin, canonicalWebUrl)) {
       plain(res, HttpServletResponse.SC_FORBIDDEN, "Origin not allowed");
       return;
     }
@@ -95,7 +101,8 @@ final class McpServlet extends HttpServlet {
       return;
     }
     String contentType = req.getContentType();
-    if (contentType == null || !contentType.toLowerCase().startsWith("application/json")) {
+    if (contentType == null
+        || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
       plain(
           res,
           HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE,
@@ -118,7 +125,7 @@ final class McpServlet extends HttpServlet {
 
     JsonRpc.Request rpc;
     try {
-      rpc = JsonRpc.parse(new String(body, UTF_8));
+      rpc = JsonRpc.parse(decode(body));
     } catch (JsonRpc.Error e) {
       json(res, HttpServletResponse.SC_BAD_REQUEST, JsonRpc.error(e.id, e.code, e.getMessage()));
       return;
@@ -193,13 +200,28 @@ final class McpServlet extends HttpServlet {
     return tools.call(name.getAsString(), args == null ? new JsonObject() : args.getAsJsonObject());
   }
 
-  /** Scheme, host and port of this server as browsers see it. */
-  private String ownOrigin(HttpServletRequest req) {
+  /**
+   * Whether {@code origin} is this server's own origin. Only the configured gerrit.canonicalWebUrl
+   * is trusted: deriving the origin from the Host header would let a request vouch for itself.
+   */
+  static boolean originAllowed(String origin, String canonicalWebUrl) {
     try {
-      URI url = URI.create(canonicalWebUrl.get(req));
-      return url.getScheme() + "://" + url.getAuthority();
-    } catch (IllegalArgumentException e) {
-      return null;
+      URI url = URI.create(canonicalWebUrl);
+      return url.getScheme() != null
+          && url.getAuthority() != null
+          && origin.equalsIgnoreCase(url.getScheme() + "://" + url.getAuthority());
+    } catch (IllegalArgumentException | NullPointerException e) {
+      return false;
+    }
+  }
+
+  private static String decode(byte[] body) throws JsonRpc.Error {
+    try {
+      // new String(...) would silently replace malformed sequences.
+      return UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString();
+    } catch (CharacterCodingException e) {
+      throw new JsonRpc.Error(
+          JsonRpc.PARSE_ERROR, "Parse error: the body is not valid UTF-8", null);
     }
   }
 
