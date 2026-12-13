@@ -28,10 +28,17 @@ final class ToolRegistry {
       GetChangeDetails getChangeDetails,
       GetCommitMessage getCommitMessage,
       ListChangeFiles listChangeFiles,
-      GetFileDiff getFileDiff) {
+      GetFileDiff getFileDiff,
+      GetFileContent getFileContent) {
     this.config = config;
     for (Tool tool :
-        List.of(queryChanges, getChangeDetails, getCommitMessage, listChangeFiles, getFileDiff)) {
+        List.of(
+            queryChanges,
+            getChangeDetails,
+            getCommitMessage,
+            listChangeFiles,
+            getFileDiff,
+            getFileContent)) {
       tools.put(tool.name(), tool);
     }
   }

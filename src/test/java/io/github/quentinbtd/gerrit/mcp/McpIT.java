@@ -40,11 +40,11 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   /** Tools that take only a change (and optionally a revision). */
   private static final String[] REVISION_TOOLS = {
-    "get_commit_message", "list_change_files", "get_file_diff"
+    "get_commit_message", "list_change_files", "get_file_diff", "get_file_content"
   };
 
   /** The revision tools that also require file_path. */
-  private static final List<String> FILE_TOOLS = List.of("get_file_diff");
+  private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
 
   @Inject private ProjectOperations projectOperations;
 
@@ -214,7 +214,8 @@ public class McpIT extends LightweightPluginDaemonTest {
             "get_change_details",
             "get_commit_message",
             "list_change_files",
-            "get_file_diff")
+            "get_file_diff",
+            "get_file_content")
         .inOrder();
   }
 
@@ -525,6 +526,62 @@ public class McpIT extends LightweightPluginDaemonTest {
     String diff = toolText(adminRestSession, "get_file_diff", args);
     assertThat(diff).contains("\n[truncated: ");
     assertThat(diff).endsWith("limit is 300 bytes]");
+  }
+
+  @Test
+  public void getFileContentReturnsModifiedAndUnmodifiedFiles() throws Exception {
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Base", "base.txt", "from the parent\n")
+        .to("refs/for/master")
+        .assertOkStatus();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    args.addProperty("file_path", "a.txt");
+    assertThat(toolText(adminRestSession, "get_file_content", args)).isEqualTo("one\ntwo\n");
+    args.addProperty("file_path", "base.txt");
+    assertThat(toolText(adminRestSession, "get_file_content", args)).isEqualTo("from the parent\n");
+
+    args.addProperty("file_path", "no/such/file.txt");
+    JsonObject missing = toolResult(adminRestSession, "get_file_content", args);
+    assertThat(missing.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(missing)).startsWith("Not found: ");
+
+    for (String path : new String[] {"dir/", "/etc/passwd", "a".repeat(5000)}) {
+      args.addProperty("file_path", path);
+      JsonObject invalid = toolResult(adminRestSession, "get_file_content", args);
+      assertThat(invalid.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(invalid)).startsWith("Bad request: ");
+    }
+  }
+
+  @Test
+  public void getFileContentRefusesBinaryFiles() throws Exception {
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Binary", "image.bin", "\u0000\u0001\u0002data")
+            .to("refs/for/master");
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(pushed.getChange().getId().get()));
+    args.addProperty("file_path", "image.bin");
+    JsonObject result = toolResult(adminRestSession, "get_file_content", args);
+    assertThat(result.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(result)).contains("binary");
+    assertThat(text(result)).doesNotContain("data");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "300")
+  public void getFileContentIsTruncatedWithANotice() throws Exception {
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Big file", "big.txt", "line\n".repeat(500))
+            .to("refs/for/master");
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(pushed.getChange().getId().get()));
+    args.addProperty("file_path", "big.txt");
+    String content = toolText(adminRestSession, "get_file_content", args);
+    assertThat(content).startsWith("line\nline\n");
+    assertThat(content).endsWith("\n[truncated: 2200 of 2500 bytes omitted, limit is 300 bytes]");
   }
 
   @Test
