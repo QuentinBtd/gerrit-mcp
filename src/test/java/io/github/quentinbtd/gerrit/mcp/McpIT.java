@@ -21,6 +21,7 @@ import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
 import com.google.gerrit.extensions.client.ProjectState;
+import com.google.gerrit.extensions.client.Side;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gerrit.extensions.common.CommentInfo;
@@ -968,6 +969,38 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(refused)).startsWith("Bad request: ");
     late.addProperty("revision", "1");
     toolText(adminRestSession, "post_review_comment", late);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postReviewCommentPutsAReplyWhereItsParentIs() throws Exception {
+    String change = pushChange();
+    CommentInput parent = new CommentInput();
+    parent.path = "a.txt";
+    parent.side = Side.PARENT;
+    parent.message = "Why was the old file dropped?";
+    parent.unresolved = true;
+    ReviewInput review = new ReviewInput();
+    review.comments = ImmutableMap.of("a.txt", List.of(parent));
+    gApi.changes().id(change).current().review(review);
+    String parentId = gApi.changes().id(change).commentsRequest().getAsList().get(0).id;
+
+    JsonObject args =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"It moved\"}]}")
+            .getAsJsonObject();
+    args.addProperty("change_id", change);
+    args.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", parentId);
+    toolText(adminRestSession, "post_review_comment", args);
+    CommentInfo reply =
+        gApi.changes().id(change).commentsRequest().getAsList().stream()
+            .filter(c -> c.message.equals("It moved"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(reply.side).isEqualTo(Side.PARENT);
+    // The parent is about the whole file: so is the reply, whatever line was given.
+    assertThat(reply.line).isNull();
+    assertThat(reply.unresolved).isTrue();
   }
 
   @Test

@@ -33,10 +33,11 @@ final class PostReviewComment implements Tool {
   public String description() {
     return "Publishes a review on one revision (patch set) of a change, in a single step: a"
         + " message, votes on labels, and comments on files, any of them. Everything is"
-        + " visible to others at once and they are notified by email; nothing is saved as a"
-        + " draft and the caller's existing drafts are left alone. Votes need the right to"
-        + " vote that value on that label. Calling again publishes everything again. Returns"
-        + " the votes that were applied.";
+        + " visible to others at once, and Gerrit notifies them by email as it would for a"
+        + " review made in its UI (not on a work-in-progress change nobody reviewed yet)."
+        + " Nothing is saved as a draft and the caller's existing drafts are left alone. Votes"
+        + " need the right to vote that value on that label. Calling again publishes"
+        + " everything again. Returns the votes that were applied.";
   }
 
   @Override
@@ -74,8 +75,9 @@ final class PostReviewComment implements Tool {
                 .string(
                     "in_reply_to",
                     "The \"id\" of the comment this one replies to, from list_change_comments;"
-                        + " use the same path and line as that comment, and pass its"
-                        + " \"patch_set\" as \"revision\".")
+                        + " use the same path as that comment and pass its \"patch_set\" as"
+                        + " \"revision\". The reply is placed where that comment is: \"line\""
+                        + " is ignored.")
                 .required("path", "message"))
         .required("change_id")
         .build();
@@ -123,7 +125,7 @@ final class PostReviewComment implements Tool {
       }
     }
     if (args.has("comments") && !args.getAsJsonArray("comments").isEmpty()) {
-      Map<String, String> pathOfComment = null;
+      Map<String, CommentInfo> published = null;
       review.comments = new HashMap<>();
       for (JsonElement item : args.getAsJsonArray("comments")) {
         JsonObject from = item.getAsJsonObject();
@@ -136,13 +138,14 @@ final class PostReviewComment implements Tool {
           comment.inReplyTo = from.get("in_reply_to").getAsString();
           // A reply on another patch set than its parent loses the state of the thread, or is
           // refused, depending on the Gerrit version.
-          if (pathOfComment == null) {
-            pathOfComment = new HashMap<>();
-            for (CommentInfo published : revision.commentsAsList()) {
-              pathOfComment.put(published.id, published.path);
+          if (published == null) {
+            published = new HashMap<>();
+            for (CommentInfo info : revision.commentsAsList()) {
+              published.put(info.id, info);
             }
           }
-          if (!comment.path.equals(pathOfComment.get(comment.inReplyTo))) {
+          CommentInfo parent = published.get(comment.inReplyTo);
+          if (parent == null || !comment.path.equals(parent.path)) {
             throw new BadRequestException(
                 "comment \""
                     + comment.inReplyTo
@@ -150,6 +153,12 @@ final class PostReviewComment implements Tool {
                     + comment.path
                     + " in this revision; pass the \"patch_set\" of that comment as \"revision\"");
           }
+          // A reply sits where its parent does. Before 3.15 Gerrit does not see to it, and a
+          // reply to a comment on the old side of the diff would land on the new side.
+          comment.side = parent.side;
+          comment.parent = parent.parent;
+          comment.line = parent.line;
+          comment.range = parent.range;
         }
         review.comments.computeIfAbsent(comment.path, path -> new ArrayList<>()).add(comment);
       }
