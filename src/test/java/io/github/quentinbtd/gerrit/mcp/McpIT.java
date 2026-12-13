@@ -15,6 +15,8 @@ import com.google.gerrit.acceptance.config.GerritConfig;
 import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
 import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
+import com.google.gerrit.extensions.api.changes.ReviewInput;
+import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
 import com.google.gerrit.extensions.client.ProjectState;
 import com.google.gerrit.extensions.common.ChangeInfo;
@@ -40,7 +42,11 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   /** Tools that take only a change (and optionally a revision). */
   private static final String[] REVISION_TOOLS = {
-    "get_commit_message", "list_change_files", "get_file_diff", "get_file_content"
+    "get_commit_message",
+    "list_change_files",
+    "get_file_diff",
+    "get_file_content",
+    "list_change_comments"
   };
 
   /** The revision tools that also require file_path. */
@@ -215,7 +221,8 @@ public class McpIT extends LightweightPluginDaemonTest {
             "get_commit_message",
             "list_change_files",
             "get_file_diff",
-            "get_file_content")
+            "get_file_content",
+            "list_change_comments")
         .inOrder();
   }
 
@@ -582,6 +589,52 @@ public class McpIT extends LightweightPluginDaemonTest {
     String content = toolText(adminRestSession, "get_file_content", args);
     assertThat(content).startsWith("line\nline\n");
     assertThat(content).endsWith("\n[truncated: 2200 of 2500 bytes omitted, limit is 300 bytes]");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxResults", value = "2")
+  public void listChangeCommentsReturnsPublishedCommentsInPages() throws Exception {
+    String change = pushChange();
+    for (String message : new String[] {"first", "second", "third"}) {
+      CommentInput comment = new CommentInput();
+      comment.path = "a.txt";
+      comment.line = 1;
+      comment.message = message;
+      comment.unresolved = true;
+      ReviewInput review = new ReviewInput();
+      review.comments = ImmutableMap.of("a.txt", List.of(comment));
+      gApi.changes().id(change).current().review(review);
+    }
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    JsonObject first =
+        JsonParser.parseString(toolText(adminRestSession, "list_change_comments", args))
+            .getAsJsonObject();
+    JsonArray comments = first.getAsJsonArray("comments");
+    assertThat(comments).hasSize(2);
+    JsonObject comment = comments.get(0).getAsJsonObject();
+    assertThat(comment.get("path").getAsString()).isEqualTo("a.txt");
+    assertThat(comment.get("line").getAsInt()).isEqualTo(1);
+    assertThat(comment.get("patch_set").getAsInt()).isEqualTo(1);
+    assertThat(comment.get("unresolved").getAsBoolean()).isTrue();
+    assertThat(comment.getAsJsonObject("author").get("username").getAsString())
+        .isEqualTo(admin.username());
+    assertThat(first.get("next_start").getAsInt()).isEqualTo(2);
+
+    args.addProperty("start", 2);
+    JsonObject last =
+        JsonParser.parseString(toolText(adminRestSession, "list_change_comments", args))
+            .getAsJsonObject();
+    assertThat(last.getAsJsonArray("comments")).hasSize(1);
+    // Comments of the same second have no chronological order: only check that pages add up.
+    List<String> messages = new ArrayList<>();
+    for (JsonArray page : List.of(comments, last.getAsJsonArray("comments"))) {
+      for (JsonElement entry : page) {
+        messages.add(entry.getAsJsonObject().get("message").getAsString());
+      }
+    }
+    assertThat(messages).containsExactly("first", "second", "third");
+    assertThat(last.has("truncated")).isFalse();
   }
 
   @Test

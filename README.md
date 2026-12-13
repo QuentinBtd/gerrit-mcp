@@ -31,6 +31,7 @@ dependency, Apache-2.0.
 | `list_change_files` | Files modified by a revision, with their status and line counts, with paging. |
 | `get_file_diff` | Unified diff of one file in a revision. |
 | `get_file_content` | Content of any text file of the repository at a revision. |
+| `list_change_comments` | Published inline comments of a change, with thread state. |
 
 More read tools, then opt-in write tools, are planned. Submit, abandon, revert, deletions and
 administration are out of scope.

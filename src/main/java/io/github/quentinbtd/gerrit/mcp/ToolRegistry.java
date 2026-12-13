@@ -29,7 +29,8 @@ final class ToolRegistry {
       GetCommitMessage getCommitMessage,
       ListChangeFiles listChangeFiles,
       GetFileDiff getFileDiff,
-      GetFileContent getFileContent) {
+      GetFileContent getFileContent,
+      ListChangeComments listChangeComments) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -38,7 +39,8 @@ final class ToolRegistry {
             getCommitMessage,
             listChangeFiles,
             getFileDiff,
-            getFileContent)) {
+            getFileContent,
+            listChangeComments)) {
       tools.put(tool.name(), tool);
     }
   }
@@ -83,7 +85,10 @@ final class ToolRegistry {
     } catch (RuntimeException e) {
       logger.atSevere().withCause(e).log("MCP tool %s failed", name);
       failed = true;
-      text = "Internal error while running " + name + "; see the Gerrit error log";
+      text =
+          Truncation.truncate(
+              "Internal error while running " + name + "; see the Gerrit error log",
+              config.maxDiffBytes);
     }
     JsonObject content = new JsonObject();
     content.addProperty("type", "text");
