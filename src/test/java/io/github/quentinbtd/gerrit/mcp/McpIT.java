@@ -824,6 +824,26 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(group.get("isError").getAsBoolean()).isTrue();
     assertThat(text(group)).startsWith("Not found: ");
 
+    // Gerrit also matches full names: someone else than the user meant could be added.
+    args.addProperty("reviewer", user.fullName());
+    JsonObject byName = toolResult(adminRestSession, "add_reviewer", args);
+    assertThat(byName.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(byName)).startsWith("Not found: ");
+
+    // Gerrit can fall back to a group named like the account number.
+    String userId = Integer.toString(user.id().get());
+    gApi.groups().create(userId);
+    args.addProperty("reviewer", userId);
+    JsonObject collision = toolResult(adminRestSession, "add_reviewer", args);
+    assertThat(collision.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(collision)).startsWith("Conflict: ");
+    assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
+    gApi.groups().id(userId).name("renamed-" + userId);
+
+    args.addProperty("reviewer", user.email());
+    toolText(adminRestSession, "add_reviewer", args);
+    gApi.changes().id(change).reviewer(userId).remove();
+
     args.addProperty("reviewer", user.username());
     JsonObject added =
         JsonParser.parseString(toolText(adminRestSession, "add_reviewer", args)).getAsJsonObject();

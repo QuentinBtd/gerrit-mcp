@@ -3,7 +3,9 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ReviewerInput;
 import com.google.gerrit.extensions.api.changes.ReviewerResult;
+import com.google.gerrit.extensions.common.AccountInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -28,7 +30,7 @@ final class AddReviewer implements Tool {
         + " except on a work-in-progress change, where nobody is told until it is set ready. A"
         + " reviewer gains access to a private change. Groups cannot be added. Returns the"
         + " account that was added in \"reviewers\"; the list is empty when that user was a"
-        + " reviewer already.";
+        + " reviewer already or owns the change.";
   }
 
   @Override
@@ -51,20 +53,50 @@ final class AddReviewer implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     String reviewer = args.get("reviewer").getAsString();
-    ReviewerInput input = new ReviewerInput();
     // Resolved to one account first: given a name, Gerrit could pick a group instead and add,
-    // and give access to, all its members. An account number never names a group.
+    // and give access to, all its members.
+    AccountInfo account;
     try {
-      input.reviewer = Integer.toString(gApi.accounts().id(reviewer).get()._accountId);
+      account = gApi.accounts().id(reviewer).get();
     } catch (RestApiException e) {
-      throw new ResourceNotFoundException(
-          "\"" + reviewer + "\" does not identify exactly one account visible to you");
+      throw notFound(reviewer);
     }
+    String id = Integer.toString(account._accountId);
+    // Gerrit also matches full names and falls back to a search: only an exact identifier is
+    // sure to name the user the caller means.
+    if (!reviewer.equals(id)
+        && !reviewer.equals(account.username)
+        && !reviewer.equalsIgnoreCase(account.email)) {
+      throw notFound(reviewer);
+    }
+    // When the account cannot be added, Gerrit falls back to a group named like the number.
+    if (groupExists(id)) {
+      throw new ResourceConflictException(
+          "a group is named \"" + id + "\" like this account number; add the reviewer in Gerrit");
+    }
+    ReviewerInput input = new ReviewerInput();
+    input.reviewer = id;
     ReviewerResult result = Lookup.change(gApi, args).addReviewer(input);
     // Gerrit reports an unknown or refused reviewer in the result instead of failing.
     if (result.error != null) {
       throw new BadRequestException(result.error);
     }
     return result;
+  }
+
+  private boolean groupExists(String name) throws RestApiException {
+    try {
+      return gApi.groups().id(name) != null;
+    } catch (ResourceNotFoundException e) {
+      return false;
+    }
+  }
+
+  private static ResourceNotFoundException notFound(String reviewer) {
+    return new ResourceNotFoundException(
+        "\""
+            + reviewer
+            + "\" is not the account number, username or email address of exactly one account"
+            + " visible to you");
   }
 }
