@@ -181,7 +181,7 @@ final class McpServlet extends HttpServlet {
         "instructions",
         "Tools for the Gerrit Code Review server that hosts this endpoint. Every tool runs as the"
             + " authenticated user: results only include what that user may see. Results are"
-            + " Gerrit REST API JSON entities.");
+            + " Gerrit REST API JSON entities, except diffs, which are plain text.");
     return result;
   }
 

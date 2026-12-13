@@ -459,10 +459,17 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(diff).contains("@@ -0,0 +1,2 @@\n+one\n+two\n");
     assertThat(diff).doesNotContain("c.txt");
 
-    args.addProperty("file_path", "no/such/file.txt");
-    JsonObject missing = toolResult(adminRestSession, "get_file_diff", args);
-    assertThat(missing.get("isError").getAsBoolean()).isTrue();
-    assertThat(text(missing)).startsWith("Not found: ");
+    // Only an exact path of a modified file is accepted: Gerrit would match a whole directory.
+    for (String path : new String[] {"no/such/file.txt", "dir", "dir/", "a.txt/"}) {
+      args.addProperty("file_path", path);
+      JsonObject missing = toolResult(adminRestSession, "get_file_diff", args);
+      assertThat(missing.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(missing)).startsWith("Not found: ");
+    }
+    args.addProperty("file_path", "/COMMIT_MSG");
+    JsonObject pseudo = toolResult(adminRestSession, "get_file_diff", args);
+    assertThat(pseudo.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(pseudo)).contains("get_commit_message");
   }
 
   @Test
@@ -484,28 +491,35 @@ public class McpIT extends LightweightPluginDaemonTest {
   public void revisionToolsDoNotRevealInvisibleChanges() throws Exception {
     grantUseMcp();
     Project.NameKey hidden = projectOperations.newProject().create();
-    int number =
-        gApi.changes()
-            .create(new ChangeInput(hidden.get(), "master", "Hidden subject"))
-            .get()
-            ._number;
-    projectOperations
-        .project(hidden)
-        .forUpdate()
-        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
-        .update();
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), cloneProject(hidden), "Hidden subject", "a.txt", "secret\n")
+            .to("refs/for/master");
+    pushed.assertOkStatus();
     JsonObject args = new JsonObject();
-    args.addProperty("change_id", Integer.toString(number));
+    args.addProperty("change_id", Integer.toString(pushed.getChange().getId().get()));
     args.addProperty("file_path", "a.txt");
+    List<JsonObject> calls = new ArrayList<>();
     for (String tool : REVISION_TOOLS) {
       JsonObject toolArgs = args.deepCopy();
       if (!FILE_TOOLS.contains(tool)) {
         toolArgs.remove("file_path");
       }
-      JsonObject result = toolResult(userRestSession, tool, toolArgs);
+      calls.add(toolArgs);
+      // The same call succeeds while the project is readable.
+      toolText(userRestSession, tool, toolArgs);
+    }
+    projectOperations
+        .project(hidden)
+        .forUpdate()
+        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
+        .update();
+    for (int i = 0; i < REVISION_TOOLS.length; i++) {
+      JsonObject result = toolResult(userRestSession, REVISION_TOOLS[i], calls.get(i));
       assertThat(result.get("isError").getAsBoolean()).isTrue();
       assertThat(text(result)).startsWith("Not found: ");
       assertThat(text(result)).doesNotContain("Hidden subject");
+      assertThat(text(result)).doesNotContain("secret");
       assertThat(text(result)).doesNotContain(hidden.get());
     }
   }

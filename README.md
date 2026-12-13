@@ -16,7 +16,8 @@ dependency, Apache-2.0.
 - Gerrit authenticates the request like any other `/a/` URL. The plugin contains no
   authentication code.
 - Tools call the Gerrit Java API as the authenticated user, so project visibility and ACLs
-  apply exactly as in the web UI and the REST API. Results are Gerrit REST API JSON entities.
+  apply exactly as in the web UI and the REST API. Results are Gerrit REST API JSON entities,
+  except diffs, which are plain text.
 - A Gerrit error (not found, permission denied, bad query) is returned as a tool result with
   `isError: true` and a clear message, so the agent can react to it.
 
@@ -28,7 +29,7 @@ dependency, Apache-2.0.
 | `get_change_details` | One change: status, owner, reviewers, votes, current revision, commit message, history. |
 | `get_commit_message` | Commit message, author and parents of a revision (patch set), the current one by default. |
 | `list_change_files` | Files modified by a revision, with their status and line counts, with paging. |
-| `get_file_diff` | Unified diff of one file in a revision. |
+| `get_file_diff` | Unified diff of one file in a revision (not for merge commits). |
 
 More read tools, then opt-in write tools, are planned. Submit, abandon, revert, deletions and
 administration are out of scope.
