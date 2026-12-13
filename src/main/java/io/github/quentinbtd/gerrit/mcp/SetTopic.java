@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -41,10 +42,14 @@ final class SetTopic implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
-    Lookup.change(gApi, args).topic(args.get("topic").getAsString());
+    // Trimmed as Gerrit does, which takes an empty topic as a removal: that is not offered.
+    String topic = args.get("topic").getAsString().trim();
+    if (topic.isEmpty()) {
+      throw new BadRequestException("Argument topic must not be empty");
+    }
+    Lookup.change(gApi, args).topic(topic);
     JsonObject result = new JsonObject();
-    // Looked up again: a ChangeApi keeps the change as it was when it was created.
-    result.addProperty("topic", Lookup.change(gApi, args).topic());
+    result.addProperty("topic", topic);
     return result;
   }
 }
