@@ -6,9 +6,13 @@ import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Resolves the change_id and revision arguments shared by the tools. */
 final class Lookup {
+  private static final Pattern PROJECT_AND_NUMBER = Pattern.compile("([^~]+)~([0-9]+)");
+
   static final String CHANGE_ID_DESCRIPTION =
       "Identifier of the change. Prefer \"project~number\" (\"my/project~12345\", from the"
           + " \"project\" and \"_number\" fields of a change), which is never ambiguous. The"
@@ -28,8 +32,14 @@ final class Lookup {
   static ChangeApi change(GerritApi gApi, JsonObject args) throws ResourceNotFoundException {
     String changeId = args.get("change_id").getAsString();
     try {
-      return gApi.changes().id(changeId);
-    } catch (RestApiException e) {
+      // "project~number" is split here: Gerrit would read it as URL-encoded and turn a "+" of
+      // the project name into a space.
+      Matcher projectAndNumber = PROJECT_AND_NUMBER.matcher(changeId);
+      return projectAndNumber.matches()
+          ? gApi.changes()
+              .id(projectAndNumber.group(1), Integer.parseInt(projectAndNumber.group(2)))
+          : gApi.changes().id(changeId);
+    } catch (RestApiException | NumberFormatException e) {
       throw new ResourceNotFoundException(
           "no visible change is identified by \""
               + changeId

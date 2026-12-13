@@ -907,6 +907,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                     + " whole file\"}]}")
             .getAsJsonObject();
     args.addProperty("change_id", change);
+    args.addProperty("revision", "1");
     JsonObject posted =
         JsonParser.parseString(toolText(userRestSession, "post_review_comment", args))
             .getAsJsonObject();
@@ -931,6 +932,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                     + "\"unresolved\":true}]}")
             .getAsJsonObject();
     second.addProperty("change_id", change);
+    second.addProperty("revision", "1");
     toolText(userRestSession, "post_review_comment", second);
     String other =
         gApi.changes().id(change).commentsRequest().getAsList().stream()
@@ -945,6 +947,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                       + "\"unresolved\":false}]}")
               .getAsJsonObject();
       reply.addProperty("change_id", change);
+      reply.addProperty("revision", "1");
       reply.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", parent);
       toolText(adminRestSession, "post_review_comment", reply);
     }
@@ -964,6 +967,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Really?\"}]}")
             .getAsJsonObject();
     late.addProperty("change_id", change);
+    late.addProperty("revision", "2");
     late.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", other);
     JsonObject refused = toolResult(adminRestSession, "post_review_comment", late);
     assertThat(refused.get("isError").getAsBoolean()).isTrue();
@@ -991,6 +995,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"It moved\"}]}")
             .getAsJsonObject();
     args.addProperty("change_id", change);
+    args.addProperty("revision", "1");
     args.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", parentId);
     toolText(adminRestSession, "post_review_comment", args);
     CommentInfo reply =
@@ -1019,6 +1024,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Public\"}]}")
             .getAsJsonObject();
     args.addProperty("change_id", change);
+    args.addProperty("revision", "1");
     toolText(adminRestSession, "post_review_comment", args);
 
     List<CommentInfo> published = gApi.changes().id(change).commentsRequest().getAsList();
@@ -1034,23 +1040,45 @@ public class McpIT extends LightweightPluginDaemonTest {
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentChecksLinesAgainstTheFile() throws Exception {
     String change = pushChange();
-    // a.txt has two lines.
+    // a.txt is "one\ntwo\n": two lines, although Gerrit's diff counts a third, empty one.
     for (int line : new int[] {1, 2}) {
       JsonObject args =
           JsonParser.parseString(
                   "{\"comments\":[{\"path\":\"a.txt\",\"line\":" + line + ",\"message\":\"ok\"}]}")
               .getAsJsonObject();
       args.addProperty("change_id", change);
+      args.addProperty("revision", "1");
       toolText(adminRestSession, "post_review_comment", args);
     }
     JsonObject past =
         JsonParser.parseString(
-                "{\"comments\":[{\"path\":\"a.txt\",\"line\":4,\"message\":\"past the end\"}]}")
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":3,\"message\":\"past the end\"}]}")
             .getAsJsonObject();
     past.addProperty("change_id", change);
+    past.addProperty("revision", "1");
     JsonObject refused = toolResult(adminRestSession, "post_review_comment", past);
     assertThat(refused.get("isError").getAsBoolean()).isTrue();
     assertThat(text(refused)).startsWith("Bad request: ");
+
+    // Without a final newline the last line is a real one.
+    PushOneCommit.Result unterminated =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "No newline", "n.txt", "one\ntwo")
+            .to("refs/for/master");
+    unterminated.assertOkStatus();
+    for (int line : new int[] {2, 3}) {
+      JsonObject args =
+          JsonParser.parseString(
+                  "{\"comments\":[{\"path\":\"n.txt\",\"line\":" + line + ",\"message\":\"n\"}]}")
+              .getAsJsonObject();
+      args.addProperty("change_id", Integer.toString(unterminated.getChange().getId().get()));
+      args.addProperty("revision", "1");
+      assertThat(
+              toolResult(adminRestSession, "post_review_comment", args)
+                  .get("isError")
+                  .getAsBoolean())
+          .isEqualTo(line == 3);
+    }
 
     // A change that deletes a file of its parent: no line to comment on, only the file.
     pushFactory
@@ -1070,6 +1098,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 "{\"comments\":[{\"path\":\"f.txt\",\"line\":1,\"message\":\"gone\"}]}")
             .getAsJsonObject();
     deleted.addProperty("change_id", deletion);
+    deleted.addProperty("revision", "2");
     JsonObject gone = toolResult(adminRestSession, "post_review_comment", deleted);
     assertThat(gone.get("isError").getAsBoolean()).isTrue();
     assertThat(text(gone)).startsWith("Bad request: ");
@@ -1090,8 +1119,8 @@ public class McpIT extends LightweightPluginDaemonTest {
     String change = pushChange();
     String[] invalid = {
       "{}",
-      // A vote must name the patch set that was reviewed: "current" may be a newer one.
-      "{\"message\":\"kept out\",\"labels\":{\"Code-Review\":1}}",
+      // A review names the patch set that was read: "current" may be a newer one.
+      "{\"revision\":\"current\",\"message\":\"kept out\"}",
       "{\"revision\":\"current\",\"message\":\"kept out\",\"labels\":{\"Code-Review\":1}}",
       // A line the file does not have, or a line of a file the revision deletes.
       "{\"message\":\"kept out\",\"comments\":[{\"path\":\"a.txt\",\"line\":999,"
@@ -1109,6 +1138,9 @@ public class McpIT extends LightweightPluginDaemonTest {
     for (String json : invalid) {
       JsonObject args = JsonParser.parseString(json).getAsJsonObject();
       args.addProperty("change_id", change);
+      if (!args.has("revision")) {
+        args.addProperty("revision", "1");
+      }
       JsonObject refused = toolResult(adminRestSession, "post_review_comment", args);
       assertWithMessage(json).that(refused.get("isError").getAsBoolean()).isTrue();
       assertThat(text(refused)).startsWith("Bad request: ");
@@ -1120,6 +1152,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 "{\"revision\":\"1\",\"message\":\"kept out\",\"labels\":{\"Code-Review\":2}}")
             .getAsJsonObject();
     tooHigh.addProperty("change_id", change);
+    tooHigh.addProperty("revision", "1");
     JsonObject denied = toolResult(userRestSession, "post_review_comment", tooHigh);
     assertThat(denied.get("isError").getAsBoolean()).isTrue();
     assertThat(text(denied)).startsWith("Permission denied: ");
@@ -1130,6 +1163,21 @@ public class McpIT extends LightweightPluginDaemonTest {
             gApi.changes().id(change).get().messages.stream()
                 .anyMatch(m -> m.message.contains("kept out")))
         .isFalse();
+  }
+
+  @Test
+  public void changeIsFoundByProjectAndNumberWhateverTheProjectName() throws Exception {
+    // Gerrit reads "project~number" as URL-encoded: a "+" in it would become a space.
+    Project.NameKey plus = projectOperations.newProject().name("lib+c++").create();
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), cloneProject(plus), "In a plus project", "a.txt", "a\n")
+            .to("refs/for/master");
+    pushed.assertOkStatus();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", plus.get() + "~" + pushed.getChange().getId().get());
+    assertThat(toolText(adminRestSession, "get_change_details", args))
+        .contains("In a plus project");
   }
 
   @Test

@@ -6,13 +6,17 @@ import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.common.CommentInfo;
-import com.google.gerrit.extensions.common.DiffInfo;
 import com.google.gerrit.extensions.common.LabelInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.BinaryResult;
+import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -35,7 +39,8 @@ final class PostReviewComment implements Tool {
     return "Publishes a review on one revision (patch set) of a change, in a single step: a"
         + " message, votes on labels, and comments on files, any of them. Everything is"
         + " visible to others at once, and Gerrit notifies them by email as it would for a"
-        + " review made in its UI (not on a work-in-progress change nobody reviewed yet)."
+        + " review made in its UI (not on a work-in-progress change whose"
+        + " \"has_review_started\" is false)."
         + " Nothing is saved as a draft and the caller's existing drafts are left alone. Votes"
         + " need the right to vote that value on that label. Calling again publishes"
         + " everything again. Returns the votes that were applied.";
@@ -50,14 +55,18 @@ final class PostReviewComment implements Tool {
   public JsonObject inputSchema() {
     return new Schema()
         .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
-        .string("revision", Lookup.REVISION_DESCRIPTION)
+        .string(
+            "revision",
+            "Revision (patch set) that was reviewed: its number (\"2\", \"_number\" of the"
+                + " current revision in get_change_details) or its commit SHA-1. \"current\" is"
+                + " refused: a newer patch set may have been uploaded since the change was"
+                + " read.")
         .string("message", "The review message, about the change as a whole.")
         .integers(
             "labels",
             "Votes, by label name ({\"Code-Review\": 1}). The labels of a change and the values"
                 + " they allow are in \"labels\" of get_change_details. 0 removes the caller's"
-                + " vote. With votes, \"revision\" is required and must be the patch set that"
-                + " was reviewed, not \"current\".")
+                + " vote.")
         .objects(
             "comments",
             "Comments on files of the revision.",
@@ -77,11 +86,11 @@ final class PostReviewComment implements Tool {
                 .string(
                     "in_reply_to",
                     "The \"id\" of the comment this one replies to, from list_change_comments;"
-                        + " use the same path as that comment and pass its \"patch_set\" as"
-                        + " \"revision\". The reply is placed where that comment is: \"line\""
+                        + " use the same path as that comment; \"revision\" must be its"
+                        + " \"patch_set\". The reply is placed where that comment is: \"line\""
                         + " is ignored.")
                 .required("path", "message"))
-        .required("change_id")
+        .required("change_id", "revision")
         .build();
   }
 
@@ -92,19 +101,18 @@ final class PostReviewComment implements Tool {
     ReviewInput review = new ReviewInput();
     // Gerrit's default, stated because the description promises it.
     review.drafts = ReviewInput.DraftHandling.KEEP;
-    boolean votes = args.has("labels") && !args.getAsJsonObject("labels").isEmpty();
-    // "current" is resolved now, and may be a patch set uploaded after the one that was read.
-    if (votes && (!args.has("revision") || args.get("revision").getAsString().equals("current"))) {
+    // "current" is resolved now, and may be a patch set uploaded after the one that was read:
+    // votes and comments would land on code the caller has not seen.
+    if (args.get("revision").getAsString().equals("current")) {
       throw new BadRequestException(
-          "a vote must name the patch set that was reviewed: pass \"revision\" (its number, from"
-              + " \"_number\" of the current revision in get_change_details, or its commit"
-              + " SHA-1), not \"current\"");
+          "\"revision\" must name the patch set that was reviewed (its number or commit SHA-1),"
+              + " not \"current\"");
     }
     RevisionApi revision = Lookup.revision(gApi, args);
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
-    if (votes) {
+    if (args.has("labels")) {
       // Gerrit silently drops a vote on a label the change does not have, or that is not a
       // value of its label: the review would be published without it. Values the caller may
       // not vote are refused by Gerrit itself.
@@ -176,7 +184,11 @@ final class PostReviewComment implements Tool {
         } else if (comment.line != null) {
           // Gerrit accepts any line number. A comment past the end of the file, or on a file
           // the revision deletes, would be published where nobody can read it in context.
-          int last = lines.computeIfAbsent(comment.path, path -> lines(revision, path));
+          Integer last = lines.get(comment.path);
+          if (last == null) {
+            last = lines(revision, comment.path);
+            lines.put(comment.path, last);
+          }
           if (comment.line > last) {
             throw new BadRequestException(
                 last == 0
@@ -203,15 +215,39 @@ final class PostReviewComment implements Tool {
   }
 
   /**
-   * Number of lines of a file in the revision, 0 when the revision deletes it. A path the revision
-   * does not have is left for Gerrit to refuse.
+   * Number of lines of a file in the revision, 0 when the revision does not have it (a path it
+   * deletes; an unknown path is refused by Gerrit afterwards). Counted on the content: the diff
+   * counts one line more when the file ends with a newline, and is refused for large files.
    */
-  private static int lines(RevisionApi revision, String path) {
-    try {
-      DiffInfo diff = revision.file(path).diffRequest().withIntraline(false).get();
-      return diff.metaB == null ? 0 : diff.metaB.lines;
-    } catch (RestApiException e) {
-      return Integer.MAX_VALUE;
+  private static int lines(RevisionApi revision, String path) throws RestApiException {
+    LineCounter counter = new LineCounter();
+    try (BinaryResult content = revision.file(path).content()) {
+      content.writeTo(counter);
+    } catch (ResourceNotFoundException e) {
+      return 0;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return (int) Math.min(Integer.MAX_VALUE, counter.lines + (counter.last == '\n' ? 0 : 1));
+  }
+
+  /** Counts lines without keeping the content. */
+  private static final class LineCounter extends OutputStream {
+    long lines;
+    int last = '\n';
+
+    @Override
+    public void write(int b) {
+      lines += b == '\n' ? 1 : 0;
+      last = b;
+    }
+
+    @Override
+    public void write(byte[] bytes, int offset, int length) {
+      for (int i = offset; i < offset + length; i++) {
+        lines += bytes[i] == '\n' ? 1 : 0;
+      }
+      last = length > 0 ? bytes[offset + length - 1] : last;
     }
   }
 
