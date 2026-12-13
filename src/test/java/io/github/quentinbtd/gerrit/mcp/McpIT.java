@@ -156,6 +156,10 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   @Test
   public void unsupportedProtocolVersionHeaderIsRefused() throws Exception {
+    // Before the method: a GET in an unknown version is a version problem, not a missing stream.
+    adminRestSession
+        .getWithHeaders(ENDPOINT, new BasicHeader("MCP-Protocol-Version", "1999-01-01"))
+        .assertBadRequest();
     adminRestSession
         .postWithHeaders(
             ENDPOINT, rpc("ping", null), new BasicHeader("MCP-Protocol-Version", "1999-01-01"))

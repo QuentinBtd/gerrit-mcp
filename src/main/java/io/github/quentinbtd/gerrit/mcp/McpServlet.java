@@ -94,6 +94,14 @@ final class McpServlet extends HttpServlet {
       plain(res, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Cannot check permissions");
       return;
     }
+    String version = req.getHeader("MCP-Protocol-Version");
+    if (version != null && !PROTOCOL_VERSIONS.contains(version)) {
+      plain(
+          res,
+          HttpServletResponse.SC_BAD_REQUEST,
+          "Unsupported MCP-Protocol-Version: supported versions are " + PROTOCOL_VERSIONS);
+      return;
+    }
     if (!req.getMethod().equals("POST")) {
       // No SSE stream (GET) and no session to terminate (DELETE).
       res.setHeader("Allow", "POST");
@@ -107,14 +115,6 @@ final class McpServlet extends HttpServlet {
           res,
           HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE,
           "Content-Type must be application/json");
-      return;
-    }
-    String version = req.getHeader("MCP-Protocol-Version");
-    if (version != null && !PROTOCOL_VERSIONS.contains(version)) {
-      plain(
-          res,
-          HttpServletResponse.SC_BAD_REQUEST,
-          "Unsupported MCP-Protocol-Version: supported versions are " + PROTOCOL_VERSIONS);
       return;
     }
     byte[] body = req.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
