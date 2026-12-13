@@ -39,12 +39,11 @@ final class Lookup {
 
   static RevisionApi revision(GerritApi gApi, JsonObject args) throws RestApiException {
     String revision = args.has("revision") ? args.get("revision").getAsString() : "current";
+    ChangeApi change = change(gApi, args);
     try {
-      return change(gApi, args).revision(revision);
+      return change.revision(revision);
     } catch (ResourceNotFoundException e) {
-      throw e.getMessage().startsWith("no visible change")
-          ? e
-          : new ResourceNotFoundException("the change has no revision \"" + revision + "\"");
+      throw new ResourceNotFoundException("the change has no revision \"" + revision + "\"");
     }
   }
 
