@@ -6,12 +6,18 @@ read when the plugin starts: restart or reload the plugin after a change.
 ```ini
 [plugin "@PLUGIN@"]
     enabled = true
+    writeTools = false
     maxResults = 50
     maxDiffBytes = 200000
 ```
 
 `plugin.@PLUGIN@.enabled`
 :   When `false`, the endpoint answers `404 Not Found` to every request. Default: `true`.
+
+`plugin.@PLUGIN@.writeTools`
+:   When `true`, the tools that change something (for example `set_topic`) are offered too.
+    They act as the calling user, within that user's Gerrit permissions. When `false`, they
+    are not listed and calling one is refused. Default: `false`.
 
 `plugin.@PLUGIN@.maxResults`
 :   Maximum number of entries a tool returns in one call (for example changes of a search).

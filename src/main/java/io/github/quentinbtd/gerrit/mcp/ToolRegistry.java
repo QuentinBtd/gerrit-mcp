@@ -31,7 +31,8 @@ final class ToolRegistry {
       GetFileDiff getFileDiff,
       GetFileContent getFileContent,
       ListChangeComments listChangeComments,
-      GetRelatedChanges getRelatedChanges) {
+      GetRelatedChanges getRelatedChanges,
+      SetTopic setTopic) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -42,8 +43,11 @@ final class ToolRegistry {
             getFileDiff,
             getFileContent,
             listChangeComments,
-            getRelatedChanges)) {
-      tools.put(tool.name(), tool);
+            getRelatedChanges,
+            setTopic)) {
+      if (tool.readOnly() || config.writeTools) {
+        tools.put(tool.name(), tool);
+      }
     }
   }
 
@@ -55,6 +59,9 @@ final class ToolRegistry {
       entry.addProperty("name", tool.name());
       entry.addProperty("description", tool.description());
       entry.add("inputSchema", tool.inputSchema());
+      JsonObject annotations = new JsonObject();
+      annotations.addProperty("readOnlyHint", tool.readOnly());
+      entry.add("annotations", annotations);
       list.add(entry);
     }
     JsonObject result = new JsonObject();

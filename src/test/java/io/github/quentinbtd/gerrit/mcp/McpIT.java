@@ -50,6 +50,9 @@ public class McpIT extends LightweightPluginDaemonTest {
     "get_related_changes"
   };
 
+  /** Tools that change something; only available with plugin.mcp.writeTools. */
+  private static final List<String> WRITE_TOOLS = List.of("set_topic");
+
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
 
@@ -213,6 +216,7 @@ public class McpIT extends LightweightPluginDaemonTest {
       JsonObject t = tool.getAsJsonObject();
       names.add(t.get("name").getAsString());
       assertThat(t.get("description").getAsString()).isNotEmpty();
+      assertThat(t.getAsJsonObject("annotations").get("readOnlyHint").getAsBoolean()).isTrue();
       assertThat(t.getAsJsonObject("inputSchema").get("type").getAsString()).isEqualTo("object");
     }
     assertThat(names)
@@ -226,16 +230,6 @@ public class McpIT extends LightweightPluginDaemonTest {
             "list_change_comments",
             "get_related_changes")
         .inOrder();
-  }
-
-  @Test
-  public void writeToolIsRefused() throws Exception {
-    JsonObject args = new JsonObject();
-    args.addProperty("change_id", "1");
-    args.addProperty("topic", "t");
-    RestResponse response = adminRestSession.post(ENDPOINT, toolCall("set_topic", args));
-    response.assertOK();
-    assertThat(errorCode(response)).isEqualTo(JsonRpc.INVALID_PARAMS);
   }
 
   @Test
@@ -665,6 +659,51 @@ public class McpIT extends LightweightPluginDaemonTest {
         .containsExactly(
             Integer.toString(child.getChange().getId().get()), args.get("change_id").getAsString())
         .inOrder();
+  }
+
+  @Test
+  public void writeToolsAreRefusedByDefault() throws Exception {
+    String change = pushChange();
+    for (String tool : WRITE_TOOLS) {
+      JsonObject args = new JsonObject();
+      args.addProperty("change_id", change);
+      args.addProperty("topic", "sneaky");
+      RestResponse response = adminRestSession.post(ENDPOINT, toolCall(tool, args));
+      assertThat(errorCode(response)).isEqualTo(JsonRpc.INVALID_PARAMS);
+    }
+    assertThat(gApi.changes().id(change).topic()).isEmpty();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void writeToolsAreListedWhenEnabled() throws Exception {
+    List<String> writable = new ArrayList<>();
+    for (JsonElement tool : result(adminRestSession, "tools/list", null).getAsJsonArray("tools")) {
+      JsonObject t = tool.getAsJsonObject();
+      if (!t.getAsJsonObject("annotations").get("readOnlyHint").getAsBoolean()) {
+        writable.add(t.get("name").getAsString());
+      }
+    }
+    assertThat(writable).containsExactlyElementsIn(WRITE_TOOLS).inOrder();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void setTopicSetsTheTopicAsTheCaller() throws Exception {
+    grantUseMcp();
+    String change = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    args.addProperty("topic", "my-feature");
+    // The other user is neither the owner nor allowed to edit topics.
+    JsonObject denied = toolResult(userRestSession, "set_topic", args);
+    assertThat(denied.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(denied)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(change).topic()).isEmpty();
+
+    assertThat(toolText(adminRestSession, "set_topic", args))
+        .isEqualTo("{\"topic\":\"my-feature\"}");
+    assertThat(gApi.changes().id(change).topic()).isEqualTo("my-feature");
   }
 
   @Test

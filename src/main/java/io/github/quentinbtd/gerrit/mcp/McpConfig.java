@@ -11,18 +11,21 @@ import com.google.inject.Singleton;
 final class McpConfig {
   final boolean enabled;
   final int maxResults;
+  final boolean writeTools;
   final int maxDiffBytes;
 
   @Inject
   McpConfig(PluginConfigFactory factory, @PluginName String pluginName) {
     PluginConfig config = factory.getFromGerritConfig(pluginName);
     enabled = config.getBoolean("enabled", true);
+    writeTools = config.getBoolean("writeTools", false);
     maxResults = Math.max(1, config.getInt("maxResults", 50));
     maxDiffBytes = Math.max(1, config.getInt("maxDiffBytes", 200_000));
   }
 
   McpConfig(boolean enabled, int maxResults, int maxDiffBytes) {
     this.enabled = enabled;
+    this.writeTools = false;
     this.maxResults = maxResults;
     this.maxDiffBytes = maxDiffBytes;
   }

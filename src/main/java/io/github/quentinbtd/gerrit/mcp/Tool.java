@@ -14,6 +14,11 @@ interface Tool {
 
   String description();
 
+  /** Whether the tool changes nothing. Other tools need plugin.mcp.writeTools. */
+  default boolean readOnly() {
+    return true;
+  }
+
   /** Built with {@link Schema}; arguments are validated against it before {@link #call}. */
   JsonObject inputSchema();
 

@@ -34,7 +34,13 @@ dependency, Apache-2.0.
 | `list_change_comments` | Published inline comments of a change. |
 | `get_related_changes` | Relation chain of a revision: its descendants and ancestors. |
 
-Opt-in write tools are planned. Submit, abandon, revert, deletions and
+Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true`:
+
+| Tool | Purpose |
+| --- | --- |
+| `set_topic` | Set the topic of a change. |
+
+More write tools are planned. Submit, abandon, revert, deletions and
 administration are out of scope.
 
 ## Install
@@ -59,6 +65,7 @@ In `$GERRIT_SITE/etc/gerrit.config` (defaults shown):
 ```ini
 [plugin "mcp"]
     enabled = true
+    writeTools = false
     maxResults = 50
     maxDiffBytes = 200000
 ```
