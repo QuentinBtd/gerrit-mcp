@@ -17,6 +17,7 @@ import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
 import com.google.gerrit.common.RawInputUtil;
 import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
+import com.google.gerrit.extensions.api.changes.DraftInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
@@ -900,10 +901,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     String change = pushChange();
     JsonObject args =
         JsonParser.parseString(
-                "{\"message\":\"Looks close\",\"labels\":{\"Code-Review\":1},\"comments\":["
-                    + "{\"path\":\"a.txt\",\"line\":2,\"message\":\"Rename this\","
-                    + "\"unresolved\":true},"
-                    + "{\"path\":\"c.txt\",\"message\":\"About the whole file\"}]}")
+                "{\"revision\":\"1\",\"message\":\"Looks"
+                    + " close\",\"labels\":{\"Code-Review\":1},\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Rename"
+                    + " this\",\"unresolved\":true},{\"path\":\"c.txt\",\"message\":\"About the"
+                    + " whole file\"}]}")
             .getAsJsonObject();
     args.addProperty("change_id", change);
     JsonObject posted =
@@ -1005,17 +1006,103 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postReviewCommentLeavesDraftsAlone() throws Exception {
+    String change = pushChange();
+    DraftInput draft = new DraftInput();
+    draft.path = "a.txt";
+    draft.line = 1;
+    draft.message = "Not ready to be said";
+    gApi.changes().id(change).current().createDraft(draft);
+
+    JsonObject args =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Public\"}]}")
+            .getAsJsonObject();
+    args.addProperty("change_id", change);
+    toolText(adminRestSession, "post_review_comment", args);
+
+    List<CommentInfo> published = gApi.changes().id(change).commentsRequest().getAsList();
+    assertThat(published.stream().map(c -> c.message).toList()).containsExactly("Public");
+    assertThat(
+            gApi.changes().id(change).current().draftsAsList().stream()
+                .map(c -> c.message)
+                .toList())
+        .containsExactly("Not ready to be said");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postReviewCommentChecksLinesAgainstTheFile() throws Exception {
+    String change = pushChange();
+    // a.txt has two lines.
+    for (int line : new int[] {1, 2}) {
+      JsonObject args =
+          JsonParser.parseString(
+                  "{\"comments\":[{\"path\":\"a.txt\",\"line\":" + line + ",\"message\":\"ok\"}]}")
+              .getAsJsonObject();
+      args.addProperty("change_id", change);
+      toolText(adminRestSession, "post_review_comment", args);
+    }
+    JsonObject past =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":4,\"message\":\"past the end\"}]}")
+            .getAsJsonObject();
+    past.addProperty("change_id", change);
+    JsonObject refused = toolResult(adminRestSession, "post_review_comment", past);
+    assertThat(refused.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(refused)).startsWith("Bad request: ");
+
+    // A change that deletes a file of its parent: no line to comment on, only the file.
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Create", "f.txt", "one\n")
+        .to("refs/for/master")
+        .assertOkStatus();
+    PushOneCommit.Result child =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Edit", "f.txt", "two\n")
+            .to("refs/for/master");
+    child.assertOkStatus();
+    String deletion = Integer.toString(child.getChange().getId().get());
+    gApi.changes().id(deletion).edit().deleteFile("f.txt");
+    gApi.changes().id(deletion).edit().publish();
+    JsonObject deleted =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"f.txt\",\"line\":1,\"message\":\"gone\"}]}")
+            .getAsJsonObject();
+    deleted.addProperty("change_id", deletion);
+    JsonObject gone = toolResult(adminRestSession, "post_review_comment", deleted);
+    assertThat(gone.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(gone)).startsWith("Bad request: ");
+    deleted.getAsJsonArray("comments").get(0).getAsJsonObject().remove("line");
+    JsonObject onFile = toolResult(adminRestSession, "post_review_comment", deleted);
+    assertWithMessage(text(onFile)).that(onFile.get("isError").getAsBoolean()).isFalse();
+    assertThat(
+            gApi.changes().id(deletion).commentsRequest().getAsList().stream()
+                .map(c -> c.message)
+                .toList())
+        .containsExactly("gone");
+    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).hasSize(2);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentRefusesWhatGerritRefuses() throws Exception {
     String change = pushChange();
     String[] invalid = {
       "{}",
+      // A vote must name the patch set that was reviewed: "current" may be a newer one.
+      "{\"message\":\"kept out\",\"labels\":{\"Code-Review\":1}}",
+      "{\"revision\":\"current\",\"message\":\"kept out\",\"labels\":{\"Code-Review\":1}}",
+      // A line the file does not have, or a line of a file the revision deletes.
+      "{\"message\":\"kept out\",\"comments\":[{\"path\":\"a.txt\",\"line\":999,"
+          + "\"message\":\"x\"}]}",
       "{\"comments\":[],\"labels\":{}}",
       "{\"comments\":[{\"path\":\"a.txt\",\"message\":\"x\",\"in_reply_to\":\"nope\"}]}",
-      "{\"labels\":{\"Code-Review\":5}}",
-      "{\"labels\":{\"No-Such-Label\":1}}",
+      "{\"revision\":\"1\",\"labels\":{\"Code-Review\":5}}",
+      "{\"revision\":\"1\",\"labels\":{\"No-Such-Label\":1}}",
       "{\"comments\":[{\"path\":\"no/such/file\",\"message\":\"x\"}]}",
       // Nothing of a refused review is published, not even its valid parts.
-      "{\"message\":\"kept out\",\"labels\":{\"Code-Review\":5}}",
+      "{\"revision\":\"1\",\"message\":\"kept out\",\"labels\":{\"Code-Review\":5}}",
       "{\"message\":\"kept out\",\"comments\":[{\"path\":\"no/such/file\","
           + "\"message\":\"x\"}]}",
     };
@@ -1029,7 +1116,8 @@ public class McpIT extends LightweightPluginDaemonTest {
     // A vote the caller may not cast: Gerrit refuses, and the message is not published either.
     grantUseMcp();
     JsonObject tooHigh =
-        JsonParser.parseString("{\"message\":\"kept out\",\"labels\":{\"Code-Review\":2}}")
+        JsonParser.parseString(
+                "{\"revision\":\"1\",\"message\":\"kept out\",\"labels\":{\"Code-Review\":2}}")
             .getAsJsonObject();
     tooHigh.addProperty("change_id", change);
     JsonObject denied = toolResult(userRestSession, "post_review_comment", tooHigh);

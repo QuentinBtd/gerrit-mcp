@@ -10,10 +10,11 @@ import com.google.gson.JsonObject;
 /** Resolves the change_id and revision arguments shared by the tools. */
 final class Lookup {
   static final String CHANGE_ID_DESCRIPTION =
-      "Identifier of the change: its number (\"12345\"), \"project~number\""
-          + " (\"my/project~12345\"), or its Change-Id"
-          + " (\"I8473b95934b5732ac55d26311a706c9c2bde9940\") when that is unique. Prefer the"
-          + " number.";
+      "Identifier of the change. Prefer \"project~number\" (\"my/project~12345\", from the"
+          + " \"project\" and \"_number\" fields of a change), which is never ambiguous. The"
+          + " number alone (\"12345\") or the Change-Id"
+          + " (\"I8473b95934b5732ac55d26311a706c9c2bde9940\") work when they identify one"
+          + " change only.";
 
   static final String REVISION_DESCRIPTION =
       "Revision (patch set) of the change: a patch set number (\"2\"), a commit SHA-1, or"
@@ -32,8 +33,8 @@ final class Lookup {
       throw new ResourceNotFoundException(
           "no visible change is identified by \""
               + changeId
-              + "\" (it may not exist, be hidden from you, or match several changes: use the"
-              + " change number)");
+              + "\" (it may not exist, be hidden from you, or match several changes: use"
+              + " \"project~number\")");
     }
   }
 

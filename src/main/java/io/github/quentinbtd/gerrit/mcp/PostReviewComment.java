@@ -6,6 +6,7 @@ import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.common.CommentInfo;
+import com.google.gerrit.extensions.common.DiffInfo;
 import com.google.gerrit.extensions.common.LabelInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -55,7 +56,8 @@ final class PostReviewComment implements Tool {
             "labels",
             "Votes, by label name ({\"Code-Review\": 1}). The labels of a change and the values"
                 + " they allow are in \"labels\" of get_change_details. 0 removes the caller's"
-                + " vote.")
+                + " vote. With votes, \"revision\" is required and must be the patch set that"
+                + " was reviewed, not \"current\".")
         .objects(
             "comments",
             "Comments on files of the revision.",
@@ -88,11 +90,21 @@ final class PostReviewComment implements Tool {
     // Gerrit's omitDuplicateComments is not used to make retries harmless: it ignores the author
     // and the parent, and would drop the same answer given to two threads of one line.
     ReviewInput review = new ReviewInput();
+    // Gerrit's default, stated because the description promises it.
+    review.drafts = ReviewInput.DraftHandling.KEEP;
+    boolean votes = args.has("labels") && !args.getAsJsonObject("labels").isEmpty();
+    // "current" is resolved now, and may be a patch set uploaded after the one that was read.
+    if (votes && (!args.has("revision") || args.get("revision").getAsString().equals("current"))) {
+      throw new BadRequestException(
+          "a vote must name the patch set that was reviewed: pass \"revision\" (its number, from"
+              + " \"_number\" of the current revision in get_change_details, or its commit"
+              + " SHA-1), not \"current\"");
+    }
     RevisionApi revision = Lookup.revision(gApi, args);
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
-    if (args.has("labels")) {
+    if (votes) {
       // Gerrit silently drops a vote on a label the change does not have, or that is not a
       // value of its label: the review would be published without it. Values the caller may
       // not vote are refused by Gerrit itself.
@@ -127,6 +139,7 @@ final class PostReviewComment implements Tool {
     }
     if (args.has("comments") && !args.getAsJsonArray("comments").isEmpty()) {
       Map<String, CommentInfo> published = null;
+      Map<String, Integer> lines = new HashMap<>();
       review.comments = new HashMap<>();
       for (JsonElement item : args.getAsJsonArray("comments")) {
         JsonObject from = item.getAsJsonObject();
@@ -160,6 +173,22 @@ final class PostReviewComment implements Tool {
           comment.parent = parent.parent;
           comment.line = parent.line;
           comment.range = parent.range;
+        } else if (comment.line != null) {
+          // Gerrit accepts any line number. A comment past the end of the file, or on a file
+          // the revision deletes, would be published where nobody can read it in context.
+          int last = lines.computeIfAbsent(comment.path, path -> lines(revision, path));
+          if (comment.line > last) {
+            throw new BadRequestException(
+                last == 0
+                    ? comment.path
+                        + " has no lines in this revision; omit \"line\" to comment on the file"
+                    : comment.path
+                        + " has "
+                        + last
+                        + " lines in this revision, not a line "
+                        + comment.line
+                        + "; use line numbers of the new side of the diff");
+          }
         }
         review.comments.computeIfAbsent(comment.path, path -> new ArrayList<>()).add(comment);
       }
@@ -171,6 +200,19 @@ final class PostReviewComment implements Tool {
     JsonObject result = new JsonObject();
     result.add("labels", GSON.toJsonTree(revision.review(review).labels));
     return result;
+  }
+
+  /**
+   * Number of lines of a file in the revision, 0 when the revision deletes it. A path the revision
+   * does not have is left for Gerrit to refuse.
+   */
+  private static int lines(RevisionApi revision, String path) {
+    try {
+      DiffInfo diff = revision.file(path).diffRequest().withIntraline(false).get();
+      return diff.metaB == null ? 0 : diff.metaB.lines;
+    } catch (RestApiException e) {
+      return Integer.MAX_VALUE;
+    }
   }
 
   /** A vote as Gerrit writes label values: "+1", "0", "-1". */
