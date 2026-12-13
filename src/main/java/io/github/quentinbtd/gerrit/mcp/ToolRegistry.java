@@ -32,7 +32,8 @@ final class ToolRegistry {
       GetFileContent getFileContent,
       ListChangeComments listChangeComments,
       GetRelatedChanges getRelatedChanges,
-      SetTopic setTopic) {
+      SetTopic setTopic,
+      SetHashtags setHashtags) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -44,7 +45,8 @@ final class ToolRegistry {
             getFileContent,
             listChangeComments,
             getRelatedChanges,
-            setTopic)) {
+            setTopic,
+            setHashtags)) {
       if (tool.readOnly() || config.writeTools) {
         tools.put(tool.name(), tool);
       }

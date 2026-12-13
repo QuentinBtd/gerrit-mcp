@@ -1,7 +1,6 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
-import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -42,15 +41,8 @@ final class SetTopic implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
-    // Trimmed as Gerrit does, which takes an empty topic as a removal: that is not offered.
-    String topic = args.get("topic").getAsString().trim();
-    if (topic.isEmpty()) {
-      throw new BadRequestException("Argument topic must not be empty");
-    }
-    // Gerrit would store them as spaces, so the topic set would not be the one asked for.
-    if (topic.chars().anyMatch(Character::isISOControl)) {
-      throw new BadRequestException("Argument topic must not contain control characters");
-    }
+    // An empty topic would be a removal, which is not offered.
+    String topic = Schema.label("topic", args.get("topic").getAsString());
     Lookup.change(gApi, args).topic(topic);
     JsonObject result = new JsonObject();
     result.addProperty("topic", topic);

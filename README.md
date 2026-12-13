@@ -39,6 +39,7 @@ Write tools are offered only when the administrator sets `plugin.mcp.writeTools 
 | Tool | Purpose |
 | --- | --- |
 | `set_topic` | Set the topic of a change. |
+| `set_hashtags` | Add and remove hashtags of a change. |
 
 More write tools are planned. Submit, abandon, revert, deletions and
 administration are out of scope.

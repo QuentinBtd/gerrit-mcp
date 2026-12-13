@@ -51,7 +51,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   };
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
-  private static final List<String> WRITE_TOOLS = List.of("set_topic");
+  private static final List<String> WRITE_TOOLS = List.of("set_topic", "set_hashtags");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -714,6 +714,44 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(text(refused)).startsWith("Bad request: ");
       assertThat(gApi.changes().id(change).topic()).isEqualTo("my-feature");
     }
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void setHashtagsAddsAndRemovesAsTheCaller() throws Exception {
+    grantUseMcp();
+    String change = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    JsonArray add = new JsonArray();
+    add.add("backend");
+    add.add("urgent");
+    args.add("add", add);
+    JsonObject denied = toolResult(userRestSession, "set_hashtags", args);
+    assertThat(denied.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(denied)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(change).getHashtags()).isEmpty();
+
+    assertThat(toolText(adminRestSession, "set_hashtags", args))
+        .isEqualTo("{\"added\":[\"backend\",\"urgent\"],\"removed\":[]}");
+    assertThat(gApi.changes().id(change).getHashtags()).containsExactly("backend", "urgent");
+
+    args.remove("add");
+    JsonArray remove = new JsonArray();
+    remove.add("urgent");
+    args.add("remove", remove);
+    toolText(adminRestSession, "set_hashtags", args);
+    assertThat(gApi.changes().id(change).getHashtags()).containsExactly("backend");
+
+    // Nothing to do, or a hashtag Gerrit would store differently from what was asked.
+    for (String invalid : new String[] {"[]", "[\"#tag\"]", "[\"a,b\"]", "[\"a\\nb\"]"}) {
+      args.remove("remove");
+      args.add("add", JsonParser.parseString(invalid));
+      JsonObject refused = toolResult(adminRestSession, "set_hashtags", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+    }
+    assertThat(gApi.changes().id(change).getHashtags()).containsExactly("backend");
   }
 
   @Test

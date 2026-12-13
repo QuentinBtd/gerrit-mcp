@@ -17,6 +17,15 @@ final class Schema {
     return property(name, "string", description);
   }
 
+  /** A list of strings. */
+  Schema strings(String name, String description) {
+    property(name, "array", description);
+    JsonObject items = new JsonObject();
+    items.addProperty("type", "string");
+    properties.getAsJsonObject(name).add("items", items);
+    return this;
+  }
+
   Schema integer(String name, String description, int minimum) {
     property(name, "integer", description);
     properties.getAsJsonObject(name).addProperty("minimum", minimum);
@@ -67,16 +76,26 @@ final class Schema {
                 + String.join(", ", properties.keySet())
                 + ")");
       }
-      if (property.get("type").getAsString().equals("string")) {
+      String type = property.get("type").getAsString();
+      if (type.equals("string")) {
         if (!JsonRpc.isString(value)) {
           throw new BadRequestException("Argument " + name + " must be a string");
         }
         if (value.getAsString().isBlank()) {
           throw new BadRequestException("Argument " + name + " must not be empty");
         }
-        // An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead.
-        if (!UTF_8.newEncoder().canEncode(value.getAsString())) {
+        if (!wellFormed(value)) {
           throw new BadRequestException("Argument " + name + " must be well-formed Unicode text");
+        }
+      } else if (type.equals("array")) {
+        boolean valid = value.isJsonArray();
+        for (int i = 0; valid && i < value.getAsJsonArray().size(); i++) {
+          JsonElement item = value.getAsJsonArray().get(i);
+          valid = JsonRpc.isString(item) && !item.getAsString().isBlank() && wellFormed(item);
+        }
+        if (!valid) {
+          throw new BadRequestException(
+              "Argument " + name + " must be a list of non-empty strings of well-formed Unicode");
         }
       } else {
         int number;
@@ -94,5 +113,26 @@ final class Schema {
         }
       }
     }
+  }
+
+  /** An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead. */
+  private static boolean wellFormed(JsonElement string) {
+    return UTF_8.newEncoder().canEncode(string.getAsString());
+  }
+
+  /**
+   * A short label (a topic, a hashtag) exactly as Gerrit will store it. Gerrit trims such values
+   * and turns control characters into spaces: the first is done here so that tools can report the
+   * stored value, the second is refused because the result would not be what was asked for.
+   */
+  static String label(String name, String value) throws BadRequestException {
+    String label = value.trim();
+    if (label.isEmpty()) {
+      throw new BadRequestException("Argument " + name + " must not be empty");
+    }
+    if (label.chars().anyMatch(Character::isISOControl)) {
+      throw new BadRequestException("Argument " + name + " must not contain control characters");
+    }
+    return label;
   }
 }

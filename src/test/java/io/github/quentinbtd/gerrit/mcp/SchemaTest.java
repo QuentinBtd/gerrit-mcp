@@ -27,6 +27,23 @@ public class SchemaTest {
   }
 
   @Test
+  public void validatesListsOfStrings() throws Exception {
+    JsonObject schema = new Schema().strings("add", "Tags.").build();
+    assertThat(schema.getAsJsonObject("properties").get("add").toString())
+        .isEqualTo(
+            "{\"type\":\"array\",\"description\":\"Tags.\",\"items\":{\"type\":\"string\"}}");
+    Schema.validate(schema, args("{\"add\":[\"a\",\"b\"]}"));
+    Schema.validate(schema, args("{\"add\":[]}"));
+    for (String invalid : new String[] {"\"a\"", "[1]", "[\"\"]", "[[\"a\"]]", "[null]"}) {
+      BadRequestException e =
+          assertThrows(
+              BadRequestException.class,
+              () -> Schema.validate(schema, args("{\"add\":" + invalid + "}")));
+      assertThat(e).hasMessageThat().startsWith("Argument add must be a list of non-empty");
+    }
+  }
+
+  @Test
   public void acceptsValidArguments() throws Exception {
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\",\"limit\":5}"));
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\"}"));
