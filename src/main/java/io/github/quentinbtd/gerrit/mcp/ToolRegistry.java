@@ -27,9 +27,11 @@ final class ToolRegistry {
       QueryChanges queryChanges,
       GetChangeDetails getChangeDetails,
       GetCommitMessage getCommitMessage,
-      ListChangeFiles listChangeFiles) {
+      ListChangeFiles listChangeFiles,
+      GetFileDiff getFileDiff) {
     this.config = config;
-    for (Tool tool : List.of(queryChanges, getChangeDetails, getCommitMessage, listChangeFiles)) {
+    for (Tool tool :
+        List.of(queryChanges, getChangeDetails, getCommitMessage, listChangeFiles, getFileDiff)) {
       tools.put(tool.name(), tool);
     }
   }
@@ -60,7 +62,9 @@ final class ToolRegistry {
     boolean failed = false;
     try {
       Schema.validate(tool.inputSchema(), args);
-      text = Tool.GSON.toJson(tool.call(args));
+      Object value = tool.call(args);
+      // Text (a diff, a file) is returned as is; anything else as a REST-like JSON entity.
+      text = value instanceof String ? (String) value : Tool.GSON.toJson(value);
     } catch (RestApiException e) {
       failed = true;
       text = label(e) + ": " + e.getMessage();

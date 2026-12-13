@@ -17,6 +17,6 @@ interface Tool {
   /** Built with {@link Schema}; arguments are validated against it before {@link #call}. */
   JsonObject inputSchema();
 
-  /** Returns a value that is serialized as JSON, like the Gerrit REST API does. */
+  /** Returns a String, used as is, or a value serialized as JSON like the Gerrit REST API does. */
   Object call(JsonObject args) throws RestApiException;
 }

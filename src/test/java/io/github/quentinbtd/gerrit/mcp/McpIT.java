@@ -39,7 +39,12 @@ public class McpIT extends LightweightPluginDaemonTest {
   private static final String ENDPOINT = "/plugins/mcp/mcp";
 
   /** Tools that take only a change (and optionally a revision). */
-  private static final String[] REVISION_TOOLS = {"get_commit_message", "list_change_files"};
+  private static final String[] REVISION_TOOLS = {
+    "get_commit_message", "list_change_files", "get_file_diff"
+  };
+
+  /** The revision tools that also require file_path. */
+  private static final List<String> FILE_TOOLS = List.of("get_file_diff");
 
   @Inject private ProjectOperations projectOperations;
 
@@ -205,7 +210,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     }
     assertThat(names)
         .containsExactly(
-            "query_changes", "get_change_details", "get_commit_message", "list_change_files")
+            "query_changes",
+            "get_change_details",
+            "get_commit_message",
+            "list_change_files",
+            "get_file_diff")
         .inOrder();
   }
 
@@ -440,6 +449,38 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void getFileDiffReturnsAUnifiedDiff() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    args.addProperty("file_path", "a.txt");
+    String diff = toolText(adminRestSession, "get_file_diff", args);
+    assertThat(diff).startsWith("diff --git a/a.txt b/a.txt\n");
+    assertThat(diff).contains("+++ b/a.txt");
+    assertThat(diff).contains("@@ -0,0 +1,2 @@\n+one\n+two\n");
+    assertThat(diff).doesNotContain("c.txt");
+
+    args.addProperty("file_path", "no/such/file.txt");
+    JsonObject missing = toolResult(adminRestSession, "get_file_diff", args);
+    assertThat(missing.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(missing)).startsWith("Not found: ");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "300")
+  public void getFileDiffIsTruncatedWithANotice() throws Exception {
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Big file", "big.txt", "line\n".repeat(500))
+            .to("refs/for/master");
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(pushed.getChange().getId().get()));
+    args.addProperty("file_path", "big.txt");
+    String diff = toolText(adminRestSession, "get_file_diff", args);
+    assertThat(diff).contains("\n[truncated: ");
+    assertThat(diff).endsWith("limit is 300 bytes]");
+  }
+
+  @Test
   public void revisionToolsDoNotRevealInvisibleChanges() throws Exception {
     grantUseMcp();
     Project.NameKey hidden = projectOperations.newProject().create();
@@ -455,8 +496,13 @@ public class McpIT extends LightweightPluginDaemonTest {
         .update();
     JsonObject args = new JsonObject();
     args.addProperty("change_id", Integer.toString(number));
+    args.addProperty("file_path", "a.txt");
     for (String tool : REVISION_TOOLS) {
-      JsonObject result = toolResult(userRestSession, tool, args);
+      JsonObject toolArgs = args.deepCopy();
+      if (!FILE_TOOLS.contains(tool)) {
+        toolArgs.remove("file_path");
+      }
+      JsonObject result = toolResult(userRestSession, tool, toolArgs);
       assertThat(result.get("isError").getAsBoolean()).isTrue();
       assertThat(text(result)).startsWith("Not found: ");
       assertThat(text(result)).doesNotContain("Hidden subject");
