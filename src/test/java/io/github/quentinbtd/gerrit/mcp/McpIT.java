@@ -1211,6 +1211,36 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void hiddenChangeIsNeitherReadNorWrittenByProjectAndNumber() throws Exception {
+    grantUseMcp();
+    Project.NameKey hidden = projectOperations.newProject().create();
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(admin.newIdent(), cloneProject(hidden), "Hidden subject", "a.txt", "secret\n")
+            .to("refs/for/master");
+    pushed.assertOkStatus();
+    String id = hidden.get() + "~" + pushed.getChange().getId().get();
+    projectOperations
+        .project(hidden)
+        .forUpdate()
+        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
+        .update();
+    for (String tool : new String[] {"get_change_details", "set_topic"}) {
+      JsonObject args = new JsonObject();
+      args.addProperty("change_id", id);
+      if (tool.equals("set_topic")) {
+        args.addProperty("topic", "leak");
+      }
+      JsonObject result = toolResult(userRestSession, tool, args);
+      assertThat(result.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(result)).startsWith("Not found: ");
+      assertThat(text(result)).doesNotContain("Hidden subject");
+    }
+    assertThat(gApi.changes().id(id).topic()).isEmpty();
+  }
+
+  @Test
   public void changeIsFoundByProjectAndNumberWhateverTheProjectName() throws Exception {
     // Gerrit reads "project~number" as URL-encoded: a "+" in it would become a space.
     Project.NameKey plus = projectOperations.newProject().name("lib+c++").create();

@@ -36,7 +36,8 @@ dependency, Apache-2.0.
 
 Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true` and
 restarts Gerrit. They act as the calling user, within that user's Gerrit permissions, and
-only take a change named as `project~number`; a review must name the patch set it is about:
+only take a change named as `project~number`; a review must name the patch set it is about
+(Gerrit still copies a vote to later patch sets when the label is configured to):
 
 | Tool | Purpose |
 | --- | --- |

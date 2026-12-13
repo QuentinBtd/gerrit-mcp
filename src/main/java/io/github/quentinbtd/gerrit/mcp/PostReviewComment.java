@@ -40,10 +40,11 @@ final class PostReviewComment implements Tool {
         + " message, votes on labels, and comments on files, any of them. Everything is"
         + " visible to others at once, and Gerrit notifies them by email as it would for a"
         + " review made in its UI (not on a work-in-progress change whose"
-        + " \"has_review_started\" is false)."
-        + " Nothing is saved as a draft and the caller's existing drafts are left alone. Votes"
-        + " need the right to vote that value on that label. Calling again publishes"
-        + " everything again. Returns the votes that were applied.";
+        + " \"has_review_started\" is false). Nothing is saved as a draft and the caller's"
+        + " existing drafts are left alone. Votes need the right to vote that value on that"
+        + " label; Gerrit may copy a vote made on an older patch set to the newer ones, when"
+        + " the label is configured so. Calling again publishes everything again. Returns"
+        + " the votes that were applied.";
   }
 
   @Override
@@ -226,34 +227,37 @@ final class PostReviewComment implements Tool {
     LineCounter counter = new LineCounter();
     try (BinaryResult content = revision.file(path).content()) {
       content.writeTo(counter);
-    } catch (ResourceNotFoundException e) {
+    } catch (ResourceNotFoundException | BinaryFile e) {
       return 0;
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    if (counter.binary) {
-      return 0;
-    }
     return (int) Math.min(Integer.MAX_VALUE, counter.lines + (counter.last == '\n' ? 0 : 1));
+  }
+
+  /** Stops the read of a binary file at once: it may be large, and the answer is known. */
+  private static final class BinaryFile extends IOException {
+    private static final long serialVersionUID = 1L;
   }
 
   /** Counts lines without keeping the content. */
   private static final class LineCounter extends OutputStream {
     long lines;
     int last = '\n';
-    boolean binary;
     private long seen;
 
     @Override
-    public void write(int b) {
+    public void write(int b) throws IOException {
       write(new byte[] {(byte) b}, 0, 1);
     }
 
     @Override
-    public void write(byte[] bytes, int offset, int length) {
+    public void write(byte[] bytes, int offset, int length) throws IOException {
       for (int i = offset; i < offset + length; i++) {
+        if (bytes[i] == 0 && seen + i - offset < GetFileContent.BINARY_PROBE_BYTES) {
+          throw new BinaryFile();
+        }
         lines += bytes[i] == '\n' ? 1 : 0;
-        binary |= bytes[i] == 0 && seen + i - offset < GetFileContent.BINARY_PROBE_BYTES;
       }
       seen += length;
       last = length > 0 ? bytes[offset + length - 1] : last;
