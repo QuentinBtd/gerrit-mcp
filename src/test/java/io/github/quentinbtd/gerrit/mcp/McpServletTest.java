@@ -38,6 +38,12 @@ public class McpServletTest {
     assertThat(McpServlet.originAllowed("http://review.example.org", canonical)).isFalse();
     assertThat(McpServlet.originAllowed("https://review.example.org:8443", canonical)).isFalse();
     assertThat(McpServlet.originAllowed("null", canonical)).isFalse();
+    // An Origin is scheme, host and port only.
+    assertThat(McpServlet.originAllowed("https://review.example.org/path", canonical)).isFalse();
+    assertThat(McpServlet.originAllowed("https://review.example.org/", canonical)).isFalse();
+    assertThat(McpServlet.originAllowed("https://review.example.org?q", canonical)).isFalse();
+    assertThat(McpServlet.originAllowed("https://review.example.org#f", canonical)).isFalse();
+    assertThat(McpServlet.originAllowed("https://user@review.example.org", canonical)).isFalse();
   }
 
   @Test

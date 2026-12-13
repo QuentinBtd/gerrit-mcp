@@ -100,8 +100,10 @@ http_headers = { Authorization = "Basic <base64 user:http-password>" }
 ## Security
 
 - **The HTTP credential is the user.** Whoever holds it can do everything that user can do in
-  Gerrit over HTTP and Git, not only what this plugin exposes. Give agents a dedicated HTTP
-  password, keep it out of shared configuration files, and revoke it in Gerrit when it leaks.
+  Gerrit over HTTP and Git, not only what this plugin exposes. Keep it out of shared
+  configuration files and revoke it in Gerrit when it leaks. Where Gerrit offers several
+  authentication tokens per account, create one for the agent. On Gerrit 3.12 an account has a
+  single HTTP password: generating a new one replaces the one your Git client already uses.
 - **The capability limits who may use MCP**, not what they see: a user with `mcp-useMcp` reaches
   through MCP exactly what Gerrit already lets them read. Without it the endpoint answers `403`.
 - Anonymous requests get `401`. Requests carrying an `Origin` header other than the origin of

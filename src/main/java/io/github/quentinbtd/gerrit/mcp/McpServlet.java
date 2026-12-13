@@ -210,6 +210,10 @@ final class McpServlet extends HttpServlet {
       URI ours = URI.create(canonicalWebUrl);
       return theirs.getScheme() != null
           && theirs.getHost() != null
+          && theirs.getRawUserInfo() == null
+          && theirs.getRawPath().isEmpty()
+          && theirs.getRawQuery() == null
+          && theirs.getRawFragment() == null
           && theirs.getScheme().equalsIgnoreCase(ours.getScheme())
           && theirs.getHost().equalsIgnoreCase(ours.getHost())
           && port(theirs) == port(ours);
