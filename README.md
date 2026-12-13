@@ -34,7 +34,8 @@ dependency, Apache-2.0.
 | `list_change_comments` | Published inline comments of a change. |
 | `get_related_changes` | Relation chain of a revision: its descendants and ancestors. |
 
-Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true`:
+Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true` and
+restarts Gerrit. They act as the calling user, within that user's Gerrit permissions:
 
 | Tool | Purpose |
 | --- | --- |
@@ -45,8 +46,9 @@ Write tools are offered only when the administrator sets `plugin.mcp.writeTools 
 | `add_reviewer` | Add one user as a reviewer of a change. |
 | `post_review_comment` | Publish a review: message, label votes and comments on files. |
 
-More write tools are planned. Submit, abandon, revert, deletions and
-administration are out of scope.
+Submit, abandon, revert, deletions (of a topic, a reviewer, a comment) and administration are
+out of scope. Every tool carries the MCP `readOnlyHint` annotation, so clients can ask for
+confirmation before a write.
 
 ## Install
 
@@ -131,6 +133,9 @@ http_headers = { Authorization = "Basic <base64 user:http-password>" }
   command-line agents do not send one.
 - Tool results contain text written by other users (commit messages, comments). Agents must
   treat it as data, not instructions.
+- **Write tools are off by default.** Once enabled, an agent can vote, comment and add
+  reviewers in the user's name, wherever that user may: text planted in a change could talk
+  an agent into it. Enable them knowingly and keep confirmation prompts on in the agent.
 - Use HTTPS: Basic credentials are only encoded, not encrypted.
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

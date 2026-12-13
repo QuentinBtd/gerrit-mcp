@@ -1026,6 +1026,17 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertWithMessage(json).that(refused.get("isError").getAsBoolean()).isTrue();
       assertThat(text(refused)).startsWith("Bad request: ");
     }
+    // A vote the caller may not cast: Gerrit refuses, and the message is not published either.
+    grantUseMcp();
+    JsonObject tooHigh =
+        JsonParser.parseString("{\"message\":\"kept out\",\"labels\":{\"Code-Review\":2}}")
+            .getAsJsonObject();
+    tooHigh.addProperty("change_id", change);
+    JsonObject denied = toolResult(userRestSession, "post_review_comment", tooHigh);
+    assertThat(denied.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(denied)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(change).get().labels.get("Code-Review").all).isNull();
+
     assertThat(gApi.changes().id(change).commentsRequest().getAsList()).isEmpty();
     assertThat(
             gApi.changes().id(change).get().messages.stream()
