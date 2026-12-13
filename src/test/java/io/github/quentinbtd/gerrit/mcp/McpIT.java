@@ -52,7 +52,7 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
   private static final List<String> WRITE_TOOLS =
-      List.of("set_topic", "set_hashtags", "set_work_in_progress");
+      List.of("set_topic", "set_hashtags", "set_work_in_progress", "set_ready_for_review");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -786,6 +786,19 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject again = toolResult(adminRestSession, "set_work_in_progress", args);
     assertThat(again.get("isError").getAsBoolean()).isTrue();
     assertThat(text(again)).startsWith("Conflict: ");
+
+    args.addProperty("message", "Tests added");
+    JsonObject deniedReady = toolResult(userRestSession, "set_ready_for_review", args);
+    assertThat(deniedReady.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(deniedReady)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(change).get().workInProgress).isTrue();
+
+    assertThat(toolText(adminRestSession, "set_ready_for_review", args))
+        .isEqualTo("{\"work_in_progress\":false}");
+    assertThat(gApi.changes().id(change).get().workInProgress).isNull();
+    JsonObject readyAgain = toolResult(adminRestSession, "set_ready_for_review", args);
+    assertThat(readyAgain.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(readyAgain)).startsWith("Conflict: ");
   }
 
   @Test
