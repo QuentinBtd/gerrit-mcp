@@ -1,21 +1,14 @@
 package io.github.quentinbtd.gerrit.mcp;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.restapi.RestApiException;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import java.util.List;
 
 final class QueryChanges implements Tool {
-  /** Upper bound of the JSON around the changes: field names, truncated and next_start. */
-  private static final int ENVELOPE_BYTES = 64;
-
   private final GerritApi gApi;
   private final McpConfig config;
 
@@ -75,26 +68,6 @@ final class QueryChanges implements Tool {
     // Gerrit flags the last change of a page when more changes match the query.
     boolean more =
         !changes.isEmpty() && Boolean.TRUE.equals(changes.get(changes.size() - 1)._moreChanges);
-    // Keep whole changes within the byte limit, so the result stays valid JSON with its paging
-    // fields. The first change is always kept: an empty page could not make progress.
-    JsonArray kept = new JsonArray();
-    int bytes = ENVELOPE_BYTES;
-    for (ChangeInfo change : changes) {
-      JsonElement json = GSON.toJsonTree(change);
-      // Measured with the serializer of the final result: it escapes more than toString().
-      bytes += GSON.toJson(json).getBytes(UTF_8).length + 1;
-      if (bytes > config.maxDiffBytes && !kept.isEmpty()) {
-        more = true;
-        break;
-      }
-      kept.add(json);
-    }
-    JsonObject result = new JsonObject();
-    result.add("changes", kept);
-    if (more) {
-      result.addProperty("truncated", true);
-      result.addProperty("next_start", start + kept.size());
-    }
-    return result;
+    return Paging.page(config, "changes", changes, start, more);
   }
 }

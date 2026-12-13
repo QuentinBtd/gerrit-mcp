@@ -26,9 +26,10 @@ final class ToolRegistry {
       McpConfig config,
       QueryChanges queryChanges,
       GetChangeDetails getChangeDetails,
-      GetCommitMessage getCommitMessage) {
+      GetCommitMessage getCommitMessage,
+      ListChangeFiles listChangeFiles) {
     this.config = config;
-    for (Tool tool : List.of(queryChanges, getChangeDetails, getCommitMessage)) {
+    for (Tool tool : List.of(queryChanges, getChangeDetails, getCommitMessage, listChangeFiles)) {
       tools.put(tool.name(), tool);
     }
   }

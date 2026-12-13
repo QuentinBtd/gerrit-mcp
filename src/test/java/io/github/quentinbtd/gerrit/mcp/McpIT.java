@@ -5,7 +5,9 @@ import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.a
 import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.block;
 import static com.google.gerrit.server.group.SystemGroupBackend.REGISTERED_USERS;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.gerrit.acceptance.LightweightPluginDaemonTest;
+import com.google.gerrit.acceptance.PushOneCommit;
 import com.google.gerrit.acceptance.RestResponse;
 import com.google.gerrit.acceptance.RestSession;
 import com.google.gerrit.acceptance.TestPlugin;
@@ -37,7 +39,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   private static final String ENDPOINT = "/plugins/mcp/mcp";
 
   /** Tools that take only a change (and optionally a revision). */
-  private static final String[] REVISION_TOOLS = {"get_commit_message"};
+  private static final String[] REVISION_TOOLS = {"get_commit_message", "list_change_files"};
 
   @Inject private ProjectOperations projectOperations;
 
@@ -202,7 +204,8 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(t.getAsJsonObject("inputSchema").get("type").getAsString()).isEqualTo("object");
     }
     assertThat(names)
-        .containsExactly("query_changes", "get_change_details", "get_commit_message")
+        .containsExactly(
+            "query_changes", "get_change_details", "get_commit_message", "list_change_files")
         .inOrder();
   }
 
@@ -395,6 +398,48 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void listChangeFilesReturnsPathsAndStats() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    JsonObject page =
+        JsonParser.parseString(toolText(adminRestSession, "list_change_files", args))
+            .getAsJsonObject();
+    assertThat(page.has("truncated")).isFalse();
+    JsonArray files = page.getAsJsonArray("files");
+    assertThat(paths(files))
+        .containsExactly("/COMMIT_MSG", "a.txt", "c.txt", "dir/b.txt")
+        .inOrder();
+    JsonObject added = files.get(1).getAsJsonObject();
+    assertThat(added.get("status").getAsString()).isEqualTo("A");
+    assertThat(added.get("lines_inserted").getAsInt()).isEqualTo(2);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxResults", value = "3")
+  public void listChangeFilesIsPaged() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    JsonObject first =
+        JsonParser.parseString(toolText(adminRestSession, "list_change_files", args))
+            .getAsJsonObject();
+    assertThat(paths(first.getAsJsonArray("files")))
+        .containsExactly("/COMMIT_MSG", "a.txt", "c.txt")
+        .inOrder();
+    assertThat(first.get("truncated").getAsBoolean()).isTrue();
+    assertThat(first.get("next_start").getAsInt()).isEqualTo(3);
+
+    args.addProperty("start", 3);
+    JsonObject last =
+        JsonParser.parseString(toolText(adminRestSession, "list_change_files", args))
+            .getAsJsonObject();
+    assertThat(paths(last.getAsJsonArray("files"))).containsExactly("dir/b.txt");
+    assertThat(last.has("truncated")).isFalse();
+
+    args.addProperty("start", 99);
+    assertThat(toolText(adminRestSession, "list_change_files", args)).isEqualTo("{\"files\":[]}");
+  }
+
+  @Test
   public void revisionToolsDoNotRevealInvisibleChanges() throws Exception {
     grantUseMcp();
     Project.NameKey hidden = projectOperations.newProject().create();
@@ -429,6 +474,28 @@ public class McpIT extends LightweightPluginDaemonTest {
     String text = toolText(adminRestSession, "get_change_details", args);
     assertThat(text).contains("\n[truncated: ");
     assertThat(text).endsWith("limit is 80 bytes]");
+  }
+
+  /** Pushes a change adding a.txt, c.txt and dir/b.txt; returns its number as a string. */
+  private String pushChange() throws Exception {
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(
+                admin.newIdent(),
+                testRepo,
+                "Add files",
+                ImmutableMap.of("a.txt", "one\ntwo\n", "c.txt", "c\n", "dir/b.txt", "b\n"))
+            .to("refs/for/master");
+    pushed.assertOkStatus();
+    return Integer.toString(pushed.getChange().getId().get());
+  }
+
+  private static List<String> paths(JsonArray files) {
+    List<String> paths = new ArrayList<>();
+    for (JsonElement file : files) {
+      paths.add(file.getAsJsonObject().get("path").getAsString());
+    }
+    return paths;
   }
 
   private void grantUseMcp() {

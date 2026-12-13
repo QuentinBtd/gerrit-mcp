@@ -27,6 +27,7 @@ dependency, Apache-2.0.
 | `query_changes` | Search changes with a Gerrit query (`status:open owner:self`), with paging. |
 | `get_change_details` | One change: status, owner, reviewers, votes, current revision, commit message, history. |
 | `get_commit_message` | Commit message, author and parents of a revision (patch set), the current one by default. |
+| `list_change_files` | Files modified by a revision, with their status and line counts, with paging. |
 
 More read tools, then opt-in write tools, are planned. Submit, abandon, revert, deletions and
 administration are out of scope.
