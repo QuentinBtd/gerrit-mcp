@@ -101,7 +101,8 @@ final class PostReviewComment implements Tool {
       for (Map.Entry<String, JsonElement> vote : args.getAsJsonObject("labels").entrySet()) {
         int value = vote.getValue().getAsInt();
         LabelInfo label = labels == null ? null : labels.get(vote.getKey());
-        if (label == null || label.values == null) {
+        // A label left with its neutral value only has no list of values.
+        if (label == null || (label.values == null && value != 0)) {
           throw new BadRequestException(
               "the change has no label "
                   + vote.getKey()

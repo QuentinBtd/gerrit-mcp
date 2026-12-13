@@ -108,7 +108,7 @@ final class Schema {
           if (!JsonRpc.isString(value)) {
             throw new BadRequestException("Argument " + name + " must be a string");
           }
-          if (value.getAsString().isBlank()) {
+          if (empty(value)) {
             throw new BadRequestException("Argument " + name + " must not be empty");
           }
           if (!wellFormed(value)) {
@@ -153,7 +153,7 @@ final class Schema {
             boolean valid = value.isJsonArray();
             for (int i = 0; valid && i < value.getAsJsonArray().size(); i++) {
               JsonElement item = value.getAsJsonArray().get(i);
-              valid = JsonRpc.isString(item) && !item.getAsString().isBlank() && wellFormed(item);
+              valid = JsonRpc.isString(item) && !empty(item) && wellFormed(item);
             }
             if (!valid) {
               throw new BadRequestException(
@@ -194,6 +194,11 @@ final class Schema {
     } catch (ArithmeticException | NumberFormatException e) {
       return null;
     }
+  }
+
+  /** Nothing but whitespace or, as Gerrit trims them too, control characters. */
+  private static boolean empty(JsonElement string) {
+    return string.getAsString().isBlank() || string.getAsString().trim().isEmpty();
   }
 
   /** An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead. */

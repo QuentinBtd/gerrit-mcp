@@ -131,6 +131,8 @@ public class SchemaTest {
     assertThat(messageOf("{}")).isEqualTo("Missing required argument: query");
     assertThat(messageOf("{\"query\":\"\"}")).isEqualTo("Argument query must not be empty");
     assertThat(messageOf("{\"query\":5}")).isEqualTo("Argument query must be a string");
+    // Gerrit trims control characters too and drops a comment that is then empty.
+    assertThat(messageOf("{\"query\":\"\\u0000\"}")).isEqualTo("Argument query must not be empty");
     // An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead.
     assertThat(messageOf("{\"query\":\"a\\uD800\"}"))
         .isEqualTo("Argument query must be well-formed Unicode text");
