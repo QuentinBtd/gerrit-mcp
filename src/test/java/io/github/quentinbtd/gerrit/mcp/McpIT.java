@@ -744,7 +744,7 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(gApi.changes().id(change).getHashtags()).containsExactly("backend");
 
     // Asking for the same hashtag both ways would toggle it on every retry.
-    args.add("add", JsonParser.parseString("[\" backend\"]"));
+    args.add("add", JsonParser.parseString("[\"backend\"]"));
     args.add("remove", JsonParser.parseString("[\"backend\"]"));
     JsonObject both = toolResult(adminRestSession, "set_hashtags", args);
     assertThat(both.get("isError").getAsBoolean()).isTrue();
@@ -752,7 +752,7 @@ public class McpIT extends LightweightPluginDaemonTest {
 
     // Nothing to do, or a hashtag Gerrit would store differently from what was asked.
     for (String invalid :
-        new String[] {"[]", "[\"#tag\"]", "[\"\u00a0#tag\"]", "[\"a,b\"]", "[\"a\\nb\"]"}) {
+        new String[] {"[]", "[\"#tag\"]", "[\" tag\"]", "[\"a,b\"]", "[\"a\\nb\"]"}) {
       args.remove("remove");
       args.add("add", JsonParser.parseString(invalid));
       JsonObject refused = toolResult(adminRestSession, "set_hashtags", args);

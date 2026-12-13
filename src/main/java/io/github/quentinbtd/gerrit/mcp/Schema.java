@@ -124,17 +124,16 @@ final class Schema {
   }
 
   /**
-   * A short label (a topic, a hashtag) exactly as Gerrit will store it, so that tools can report
-   * the stored value. Ordinary surrounding whitespace is trimmed, as Gerrit does for both. Other
-   * surrounding whitespace (a no-break space), which Gerrit keeps on topics but strips from
-   * hashtags, and control characters, which it stores as spaces, are refused.
+   * Checks a short label (a topic, a hashtag) and returns it. Gerrit trims surrounding whitespace
+   * and control characters, by rules that differ between topics and hashtags, and stores other
+   * control characters as spaces. Nothing is fixed here: a value Gerrit would alter is refused, so
+   * that a tool never acts on another label than the one it was given and reports.
    */
-  static String label(String name, String value) throws BadRequestException {
-    String label = value.trim();
-    if (label.isEmpty()) {
-      throw new BadRequestException("Argument " + name + " must not be empty");
+  static String label(String name, String label) throws BadRequestException {
+    if (label.chars().anyMatch(Character::isISOControl)) {
+      throw new BadRequestException("Argument " + name + " must not contain control characters");
     }
-    if (!CharMatcher.whitespace().trimFrom(label).equals(label)) {
+    if (label.isEmpty() || !CharMatcher.whitespace().trimFrom(label).equals(label)) {
       throw new BadRequestException("Argument " + name + " must not start or end with a space");
     }
     // Gerrit sets no limit, but its index cannot hold a term above 32766 bytes and a change
@@ -142,9 +141,6 @@ final class Schema {
     if (label.length() > MAX_LABEL_LENGTH) {
       throw new BadRequestException(
           "Argument " + name + " must not be longer than " + MAX_LABEL_LENGTH + " characters");
-    }
-    if (label.chars().anyMatch(Character::isISOControl)) {
-      throw new BadRequestException("Argument " + name + " must not contain control characters");
     }
     return label;
   }
