@@ -32,9 +32,9 @@ dependency, Apache-2.0.
 | `get_file_diff` | Unified diff of one file in a revision. |
 | `get_file_content` | Content of any text file of the repository at a revision. |
 | `list_change_comments` | Published inline comments of a change. |
-| `get_related_changes` | Chain of changes a revision depends on or that depend on it. |
+| `get_related_changes` | Relation chain of a revision: its descendants and ancestors. |
 
-More read tools, then opt-in write tools, are planned. Submit, abandon, revert, deletions and
+Opt-in write tools are planned. Submit, abandon, revert, deletions and
 administration are out of scope.
 
 ## Install

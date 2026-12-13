@@ -660,7 +660,7 @@ public class McpIT extends LightweightPluginDaemonTest {
       numbers.add(entry.getAsJsonObject().get("_change_number").getAsString());
       assertThat(entry.getAsJsonObject().get("status").getAsString()).isEqualTo("NEW");
     }
-    // Newest first, as in the Gerrit UI.
+    // Descendants first, as in the Gerrit UI.
     assertThat(numbers)
         .containsExactly(
             Integer.toString(child.getChange().getId().get()), args.get("change_id").getAsString())

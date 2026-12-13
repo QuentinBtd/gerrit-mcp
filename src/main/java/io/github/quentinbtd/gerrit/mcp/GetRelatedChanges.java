@@ -22,12 +22,14 @@ final class GetRelatedChanges implements Tool {
 
   @Override
   public String description() {
-    return "Lists the changes that form a chain with one revision (patch set) of a change: the"
-        + " open changes it depends on and those that depend on it, through their git commits,"
-        + " newest first and including the change itself. The list is empty when the change"
-        + " stands alone. \"_current_revision_number\" above \"_revision_number\" means the"
-        + " chain is built on an outdated patch set. Long lists are paged: when \"truncated\" is"
-        + " true, call again with \"start\" set to \"next_start\".";
+    return "Lists the changes related to one revision (patch set) of a change through their git"
+        + " commits, as the \"Relation chain\" of the Gerrit UI: descendants first, then the"
+        + " change itself, then its ancestors. The list is empty when the change stands alone."
+        + " Entries can be merged or abandoned (see \"status\"), and a descendant may be built"
+        + " on another patch set than the one asked for: an entry whose"
+        + " \"_current_revision_number\" is above its \"_revision_number\" is in the chain"
+        + " through an outdated patch set. Long lists are paged: when \"truncated\" is true, call"
+        + " again with \"start\" set to \"next_start\".";
   }
 
   @Override
