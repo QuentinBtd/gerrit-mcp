@@ -51,7 +51,8 @@ public class McpIT extends LightweightPluginDaemonTest {
   };
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
-  private static final List<String> WRITE_TOOLS = List.of("set_topic", "set_hashtags");
+  private static final List<String> WRITE_TOOLS =
+      List.of("set_topic", "set_hashtags", "set_work_in_progress");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -760,6 +761,31 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(text(refused)).startsWith("Bad request: ");
     }
     assertThat(gApi.changes().id(change).getHashtags()).containsExactly("backend");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void workInProgressIsSetAndClearedAsTheCaller() throws Exception {
+    grantUseMcp();
+    String change = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    args.addProperty("message", "Still missing tests");
+    JsonObject denied = toolResult(userRestSession, "set_work_in_progress", args);
+    assertThat(denied.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(denied)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(change).get().workInProgress).isNull();
+
+    assertThat(toolText(adminRestSession, "set_work_in_progress", args))
+        .isEqualTo("{\"work_in_progress\":true}");
+    ChangeInfo wip = gApi.changes().id(change).get();
+    assertThat(wip.workInProgress).isTrue();
+    assertThat(wip.messages.stream().anyMatch(m -> m.message.contains("Still missing tests")))
+        .isTrue();
+    // Gerrit refuses what is already done; the agent is told so.
+    JsonObject again = toolResult(adminRestSession, "set_work_in_progress", args);
+    assertThat(again.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(again)).startsWith("Conflict: ");
   }
 
   @Test
