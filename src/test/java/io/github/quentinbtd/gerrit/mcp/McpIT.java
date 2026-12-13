@@ -52,7 +52,12 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
   private static final List<String> WRITE_TOOLS =
-      List.of("set_topic", "set_hashtags", "set_work_in_progress", "set_ready_for_review");
+      List.of(
+          "set_topic",
+          "set_hashtags",
+          "set_work_in_progress",
+          "set_ready_for_review",
+          "add_reviewer");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -799,6 +804,32 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject readyAgain = toolResult(adminRestSession, "set_ready_for_review", args);
     assertThat(readyAgain.get("isError").getAsBoolean()).isTrue();
     assertThat(text(readyAgain)).startsWith("Conflict: ");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void addReviewerAddsAnAccount() throws Exception {
+    String change = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    args.addProperty("reviewer", "nobody-by-that-name");
+    JsonObject unknown = toolResult(adminRestSession, "add_reviewer", args);
+    assertThat(unknown.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(unknown)).contains("nobody-by-that-name");
+    assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
+
+    args.addProperty("reviewer", user.username());
+    JsonObject added =
+        JsonParser.parseString(toolText(adminRestSession, "add_reviewer", args)).getAsJsonObject();
+    assertThat(
+            added
+                .getAsJsonArray("reviewers")
+                .get(0)
+                .getAsJsonObject()
+                .get("_account_id")
+                .getAsInt())
+        .isEqualTo(user.id().get());
+    assertThat(gApi.changes().id(change).reviewers().get(0)._accountId).isEqualTo(user.id().get());
   }
 
   @Test
