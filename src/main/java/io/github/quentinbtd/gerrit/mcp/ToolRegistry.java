@@ -22,9 +22,13 @@ final class ToolRegistry {
   private final McpConfig config;
 
   @Inject
-  ToolRegistry(McpConfig config, QueryChanges queryChanges, GetChangeDetails getChangeDetails) {
+  ToolRegistry(
+      McpConfig config,
+      QueryChanges queryChanges,
+      GetChangeDetails getChangeDetails,
+      GetCommitMessage getCommitMessage) {
     this.config = config;
-    for (Tool tool : List.of(queryChanges, getChangeDetails)) {
+    for (Tool tool : List.of(queryChanges, getChangeDetails, getCommitMessage)) {
       tools.put(tool.name(), tool);
     }
   }

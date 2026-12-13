@@ -15,6 +15,7 @@ import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
 import com.google.gerrit.extensions.client.ProjectState;
+import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -34,6 +35,9 @@ import org.junit.Test;
     httpModule = "io.github.quentinbtd.gerrit.mcp.HttpModule")
 public class McpIT extends LightweightPluginDaemonTest {
   private static final String ENDPOINT = "/plugins/mcp/mcp";
+
+  /** Tools that take only a change (and optionally a revision). */
+  private static final String[] REVISION_TOOLS = {"get_commit_message"};
 
   @Inject private ProjectOperations projectOperations;
 
@@ -197,7 +201,9 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(t.get("description").getAsString()).isNotEmpty();
       assertThat(t.getAsJsonObject("inputSchema").get("type").getAsString()).isEqualTo("object");
     }
-    assertThat(names).containsExactly("query_changes", "get_change_details").inOrder();
+    assertThat(names)
+        .containsExactly("query_changes", "get_change_details", "get_commit_message")
+        .inOrder();
   }
 
   @Test
@@ -359,6 +365,58 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(pages).isGreaterThan(1);
     assertThat(subjects).hasSize(8);
     assertThat(subjects).containsNoDuplicates();
+  }
+
+  @Test
+  public void getCommitMessageReturnsTheRequestedRevision() throws Exception {
+    ChangeInfo change =
+        gApi.changes().create(new ChangeInput(project.get(), "master", "First wording")).get();
+    gApi.changes()
+        .id(change._number)
+        .setMessage("Second wording\n\nWith a body.\n\nChange-Id: " + change.changeId + "\n");
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(change._number));
+
+    JsonObject current =
+        JsonParser.parseString(toolText(adminRestSession, "get_commit_message", args))
+            .getAsJsonObject();
+    assertThat(current.get("subject").getAsString()).isEqualTo("Second wording");
+    assertThat(current.get("message").getAsString()).contains("With a body.");
+    assertThat(current.getAsJsonObject("author").get("email").getAsString())
+        .isEqualTo(admin.email());
+
+    args.addProperty("revision", "1");
+    assertThat(toolText(adminRestSession, "get_commit_message", args)).contains("First wording");
+
+    args.addProperty("revision", "7");
+    JsonObject missing = toolResult(adminRestSession, "get_commit_message", args);
+    assertThat(missing.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(missing)).startsWith("Not found: ");
+  }
+
+  @Test
+  public void revisionToolsDoNotRevealInvisibleChanges() throws Exception {
+    grantUseMcp();
+    Project.NameKey hidden = projectOperations.newProject().create();
+    int number =
+        gApi.changes()
+            .create(new ChangeInput(hidden.get(), "master", "Hidden subject"))
+            .get()
+            ._number;
+    projectOperations
+        .project(hidden)
+        .forUpdate()
+        .add(block(Permission.READ).ref("refs/*").group(REGISTERED_USERS))
+        .update();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(number));
+    for (String tool : REVISION_TOOLS) {
+      JsonObject result = toolResult(userRestSession, tool, args);
+      assertThat(result.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(result)).startsWith("Not found: ");
+      assertThat(text(result)).doesNotContain("Hidden subject");
+      assertThat(text(result)).doesNotContain(hidden.get());
+    }
   }
 
   @Test

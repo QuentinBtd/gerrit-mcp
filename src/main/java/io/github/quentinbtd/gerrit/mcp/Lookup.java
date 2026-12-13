@@ -1,0 +1,52 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ChangeApi;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
+import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonObject;
+
+/** Resolves the change_id and revision arguments shared by the tools. */
+final class Lookup {
+  static final String CHANGE_ID_DESCRIPTION =
+      "Identifier of the change: its number (\"12345\"), \"project~number\""
+          + " (\"my/project~12345\"), or its Change-Id"
+          + " (\"I8473b95934b5732ac55d26311a706c9c2bde9940\") when that is unique. Prefer the"
+          + " number.";
+
+  static final String REVISION_DESCRIPTION =
+      "Revision (patch set) of the change: a patch set number (\"2\"), a commit SHA-1, or"
+          + " \"current\" for the latest patch set. Default: \"current\".";
+
+  /**
+   * Looks a change up. Every failure becomes the same "not found": before visibility is
+   * established, Gerrit's own messages can name a hidden project or reveal that a Change-Id exists
+   * in projects the caller cannot see.
+   */
+  static ChangeApi change(GerritApi gApi, JsonObject args) throws ResourceNotFoundException {
+    String changeId = args.get("change_id").getAsString();
+    try {
+      return gApi.changes().id(changeId);
+    } catch (RestApiException e) {
+      throw new ResourceNotFoundException(
+          "no visible change is identified by \""
+              + changeId
+              + "\" (it may not exist, be hidden from you, or match several changes: use the"
+              + " change number)");
+    }
+  }
+
+  static RevisionApi revision(GerritApi gApi, JsonObject args) throws RestApiException {
+    String revision = args.has("revision") ? args.get("revision").getAsString() : "current";
+    try {
+      return change(gApi, args).revision(revision);
+    } catch (ResourceNotFoundException e) {
+      throw e.getMessage().startsWith("no visible change")
+          ? e
+          : new ResourceNotFoundException("the change has no revision \"" + revision + "\"");
+    }
+  }
+
+  private Lookup() {}
+}
