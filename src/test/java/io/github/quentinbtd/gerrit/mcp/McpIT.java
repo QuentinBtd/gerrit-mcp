@@ -830,6 +830,19 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(byName.get("isError").getAsBoolean()).isTrue();
     assertThat(text(byName)).startsWith("Not found: ");
 
+    // Gerrit resolves usernames before emails: a username shaped like someone's email address
+    // must not be taken for that person.
+    assertThat(
+            accountCreator
+                .create("jane@example.com", "impostor@example.com", "Impostor", null)
+                .username())
+        .isEqualTo("jane@example.com");
+    args.addProperty("reviewer", "jane@example.com");
+    JsonObject impostor = toolResult(adminRestSession, "add_reviewer", args);
+    assertThat(impostor.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(impostor)).startsWith("Not found: ");
+    assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
+
     // Gerrit can fall back to a group named like the account number.
     String userId = Integer.toString(user.id().get());
     gApi.groups().create(userId);

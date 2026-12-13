@@ -44,8 +44,9 @@ final class AddReviewer implements Tool {
         .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
         .string(
             "reviewer",
-            "The user to add: an account number (\"1000042\"), an email address"
-                + " (\"jane@example.com\") or a username. It must identify exactly one account.")
+            "The user to add: an account number (\"1000042\"), a primary email address"
+                + " (\"jane@example.com\") or a username. A full name is not accepted; a"
+                + " username containing \"@\" is not either, use the account number.")
         .required("change_id", "reviewer")
         .build();
   }
@@ -63,10 +64,13 @@ final class AddReviewer implements Tool {
     }
     String id = Integer.toString(account._accountId);
     // Gerrit also matches full names and falls back to a search: only an exact identifier is
-    // sure to name the user the caller means.
-    if (!reviewer.equals(id)
-        && !reviewer.equals(account.username)
-        && !reviewer.equalsIgnoreCase(account.email)) {
+    // sure to name the user the caller means. With "@" it must be the email address, because
+    // Gerrit would first pick an account whose username is that address.
+    boolean exact =
+        reviewer.contains("@")
+            ? reviewer.equalsIgnoreCase(account.email)
+            : reviewer.equals(id) || reviewer.equals(account.username);
+    if (!exact) {
       throw notFound(reviewer);
     }
     // When the account cannot be added, Gerrit falls back to a group named like the number.
