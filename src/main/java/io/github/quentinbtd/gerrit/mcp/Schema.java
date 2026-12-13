@@ -11,6 +11,8 @@ import java.util.Map;
 
 /** Builds the JSON Schema of a tool's arguments and validates arguments against it. */
 final class Schema {
+  private static final int MAX_LABEL_LENGTH = 200;
+
   private final JsonObject properties = new JsonObject();
   private final JsonArray required = new JsonArray();
 
@@ -131,6 +133,12 @@ final class Schema {
     String label = CharMatcher.whitespace().trimFrom(value);
     if (label.isEmpty()) {
       throw new BadRequestException("Argument " + name + " must not be empty");
+    }
+    // Gerrit sets no limit, but its index cannot hold a term above 32766 bytes and a change
+    // that cannot be indexed is broken. Longer existing labels are left to the REST API.
+    if (label.length() > MAX_LABEL_LENGTH) {
+      throw new BadRequestException(
+          "Argument " + name + " must not be longer than " + MAX_LABEL_LENGTH + " characters");
     }
     if (label.chars().anyMatch(Character::isISOControl)) {
       throw new BadRequestException("Argument " + name + " must not contain control characters");

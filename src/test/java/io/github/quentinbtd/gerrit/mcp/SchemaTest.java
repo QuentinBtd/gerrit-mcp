@@ -48,6 +48,8 @@ public class SchemaTest {
     assertThat(Schema.label("topic", " \u00a0my topic\n")).isEqualTo("my topic");
     assertThrows(BadRequestException.class, () -> Schema.label("topic", "\u00a0"));
     assertThrows(BadRequestException.class, () -> Schema.label("topic", "a\nb"));
+    assertThat(Schema.label("topic", "a".repeat(200))).hasLength(200);
+    assertThrows(BadRequestException.class, () -> Schema.label("topic", "a".repeat(201)));
   }
 
   @Test
