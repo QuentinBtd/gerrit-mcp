@@ -71,10 +71,15 @@ final class ToolRegistry {
       Schema.validate(tool.inputSchema(), args);
       Object value = tool.call(args);
       // Text (a diff, a file) is returned as is; anything else as a REST-like JSON entity.
-      text = value instanceof String ? (String) value : Tool.GSON.toJson(value);
+      if (value instanceof Truncation.Cut cut) {
+        text = Truncation.truncate(cut, config.maxDiffBytes);
+      } else {
+        text = value instanceof String string ? string : Tool.GSON.toJson(value);
+        text = Truncation.truncate(text, config.maxDiffBytes);
+      }
     } catch (RestApiException e) {
       failed = true;
-      text = label(e) + ": " + e.getMessage();
+      text = Truncation.truncate(label(e) + ": " + e.getMessage(), config.maxDiffBytes);
     } catch (RuntimeException e) {
       logger.atSevere().withCause(e).log("MCP tool %s failed", name);
       failed = true;
@@ -82,7 +87,7 @@ final class ToolRegistry {
     }
     JsonObject content = new JsonObject();
     content.addProperty("type", "text");
-    content.addProperty("text", Truncation.truncate(text, config.maxDiffBytes));
+    content.addProperty("text", text);
     JsonArray contents = new JsonArray();
     contents.add(content);
     JsonObject result = new JsonObject();

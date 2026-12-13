@@ -10,19 +10,23 @@ import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.util.Arrays;
 
 final class GetFileContent implements Tool {
   /** Git itself calls a file binary when a NUL byte appears in this many leading bytes. */
   private static final int BINARY_PROBE_BYTES = 8000;
 
   private final GerritApi gApi;
+  private final McpConfig config;
 
   @Inject
-  GetFileContent(GerritApi gApi) {
+  GetFileContent(GerritApi gApi, McpConfig config) {
     this.gApi = gApi;
+    this.config = config;
   }
 
   @Override
@@ -61,20 +65,77 @@ final class GetFileContent implements Tool {
           "file_path must be a file path relative to the repository root, like"
               + " \"src/main/App.java\"");
     }
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (BinaryResult content = Lookup.revision(gApi, args).file(path).content()) {
-      content.writeTo(bytes);
+      return read(content, config.maxDiffBytes, path);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    byte[] file = bytes.toByteArray();
-    for (int i = 0; i < Math.min(file.length, BINARY_PROBE_BYTES); i++) {
-      if (file[i] == 0) {
-        throw new BadRequestException(
-            path + " is a binary file (" + file.length + " bytes); only text files can be read");
+  }
+
+  /**
+   * Reads the content as text, as a String when it is complete or as a {@link Truncation.Cut}.
+   * Stops reading as soon as the file proves binary or more than {@code maxBytes} were read: a
+   * repository can hold files larger than the heap.
+   */
+  static Object read(BinaryResult content, int maxBytes, String path)
+      throws BadRequestException, IOException {
+    // A few bytes over the limit, so that the cut never needs the bytes that were not read.
+    Prefix prefix = new Prefix(maxBytes + 4);
+    try {
+      content.writeTo(prefix);
+    } catch (Stop stop) {
+      if (stop.binary) {
+        throw new BadRequestException(path + " is a binary file; only text files can be read");
       }
+      byte[] kept = prefix.kept.toByteArray();
+      // Drop the last character, which may be incomplete and would look like another encoding.
+      int end = kept.length;
+      for (int i = 0; i < 3 && end > 0 && (kept[end - 1] & 0xC0) == 0x80; i++) {
+        end--;
+      }
+      end = Math.max(0, end - 1);
+      return new Truncation.Cut(decode(Arrays.copyOf(kept, end)), content.getContentLength());
     }
-    return decode(file);
+    return decode(prefix.kept.toByteArray());
+  }
+
+  /** Thrown to stop Gerrit from streaming the rest of a file. */
+  private static final class Stop extends IOException {
+    private static final long serialVersionUID = 1L;
+    final boolean binary;
+
+    Stop(boolean binary) {
+      this.binary = binary;
+    }
+  }
+
+  /** Keeps the first {@code limit} bytes written, then stops the writer. */
+  private static final class Prefix extends OutputStream {
+    final ByteArrayOutputStream kept = new ByteArrayOutputStream();
+    private final int limit;
+
+    Prefix(int limit) {
+      this.limit = limit;
+    }
+
+    @Override
+    public void write(int b) throws IOException {
+      write(new byte[] {(byte) b}, 0, 1);
+    }
+
+    @Override
+    public void write(byte[] bytes, int offset, int length) throws IOException {
+      for (int i = 0; i < length && kept.size() + i < BINARY_PROBE_BYTES; i++) {
+        if (bytes[offset + i] == 0) {
+          throw new Stop(true);
+        }
+      }
+      if (length > limit - kept.size()) {
+        kept.write(bytes, offset, limit - kept.size());
+        throw new Stop(false);
+      }
+      kept.write(bytes, offset, length);
+    }
   }
 
   /**
