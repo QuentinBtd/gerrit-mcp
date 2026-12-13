@@ -467,9 +467,7 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(text(missing)).startsWith("Not found: ");
     }
     args.addProperty("file_path", "/COMMIT_MSG");
-    JsonObject pseudo = toolResult(adminRestSession, "get_file_diff", args);
-    assertThat(pseudo.get("isError").getAsBoolean()).isTrue();
-    assertThat(text(pseudo)).contains("get_commit_message");
+    assertThat(toolText(adminRestSession, "get_file_diff", args)).contains("\n+Add files\n");
   }
 
   @Test
