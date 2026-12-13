@@ -705,12 +705,15 @@ public class McpIT extends LightweightPluginDaemonTest {
         .isEqualTo("{\"topic\":\"my-feature\"}");
     assertThat(gApi.changes().id(change).topic()).isEqualTo("my-feature");
 
-    // Gerrit trims the topic and takes an empty one as a removal, which is not offered.
-    args.addProperty("topic", "\u0000");
-    JsonObject empty = toolResult(adminRestSession, "set_topic", args);
-    assertThat(empty.get("isError").getAsBoolean()).isTrue();
-    assertThat(text(empty)).startsWith("Bad request: ");
-    assertThat(gApi.changes().id(change).topic()).isEqualTo("my-feature");
+    // Gerrit trims the topic, takes an empty one as a removal (not offered) and rewrites
+    // control characters: such a topic would not be stored as it was given.
+    for (String topic : new String[] {"\u0000", "release\ncandidate"}) {
+      args.addProperty("topic", topic);
+      JsonObject refused = toolResult(adminRestSession, "set_topic", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+      assertThat(gApi.changes().id(change).topic()).isEqualTo("my-feature");
+    }
   }
 
   @Test

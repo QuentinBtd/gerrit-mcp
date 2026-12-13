@@ -47,6 +47,10 @@ final class SetTopic implements Tool {
     if (topic.isEmpty()) {
       throw new BadRequestException("Argument topic must not be empty");
     }
+    // Gerrit would store them as spaces, so the topic set would not be the one asked for.
+    if (topic.chars().anyMatch(Character::isISOControl)) {
+      throw new BadRequestException("Argument topic must not contain control characters");
+    }
     Lookup.change(gApi, args).topic(topic);
     JsonObject result = new JsonObject();
     result.addProperty("topic", topic);
