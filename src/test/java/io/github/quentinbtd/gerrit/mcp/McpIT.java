@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.allowCapability;
 import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.block;
 import static com.google.gerrit.server.group.SystemGroupBackend.REGISTERED_USERS;
@@ -21,6 +22,7 @@ import com.google.gerrit.extensions.api.projects.ConfigInput;
 import com.google.gerrit.extensions.client.ProjectState;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.ChangeInput;
+import com.google.gerrit.extensions.common.CommentInfo;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -57,7 +59,8 @@ public class McpIT extends LightweightPluginDaemonTest {
           "set_hashtags",
           "set_work_in_progress",
           "set_ready_for_review",
-          "add_reviewer");
+          "add_reviewer",
+          "post_review_comment");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -886,6 +889,86 @@ public class McpIT extends LightweightPluginDaemonTest {
                 .getAsInt())
         .isEqualTo(user.id().get());
     assertThat(gApi.changes().id(change).reviewers().get(0)._accountId).isEqualTo(user.id().get());
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postReviewCommentPublishesMessageVoteAndInlineComments() throws Exception {
+    grantUseMcp();
+    String change = pushChange();
+    JsonObject args =
+        JsonParser.parseString(
+                "{\"message\":\"Looks close\",\"labels\":{\"Code-Review\":1},\"comments\":["
+                    + "{\"path\":\"a.txt\",\"line\":2,\"message\":\"Rename this\","
+                    + "\"unresolved\":true},"
+                    + "{\"path\":\"c.txt\",\"message\":\"About the whole file\"}]}")
+            .getAsJsonObject();
+    args.addProperty("change_id", change);
+    JsonObject posted =
+        JsonParser.parseString(toolText(userRestSession, "post_review_comment", args))
+            .getAsJsonObject();
+    assertThat(posted.getAsJsonObject("labels").get("Code-Review").getAsInt()).isEqualTo(1);
+
+    ChangeInfo info = gApi.changes().id(change).get();
+    assertThat(info.labels.get("Code-Review").all.stream().anyMatch(v -> v.value == 1)).isTrue();
+    assertThat(info.messages.stream().anyMatch(m -> m.message.contains("Looks close"))).isTrue();
+    List<CommentInfo> comments = gApi.changes().id(change).commentsRequest().getAsList();
+    assertThat(comments).hasSize(2);
+    CommentInfo inline =
+        comments.stream().filter(c -> c.path.equals("a.txt")).findFirst().orElseThrow();
+    assertThat(inline.line).isEqualTo(2);
+    assertThat(inline.message).isEqualTo("Rename this");
+    assertThat(inline.unresolved).isTrue();
+    assertThat(inline.author._accountId).isEqualTo(user.id().get());
+
+    // A retry after a lost answer does not post the comments twice.
+    toolText(userRestSession, "post_review_comment", args);
+    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).hasSize(2);
+
+    // A reply resolves the thread.
+    JsonObject reply =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Done\","
+                    + "\"unresolved\":false}]}")
+            .getAsJsonObject();
+    reply.addProperty("change_id", change);
+    reply.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", inline.id);
+    toolText(adminRestSession, "post_review_comment", reply);
+    CommentInfo done =
+        gApi.changes().id(change).commentsRequest().getAsList().stream()
+            .filter(c -> c.message.equals("Done"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(done.inReplyTo).isEqualTo(inline.id);
+    assertThat(done.unresolved).isFalse();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postReviewCommentRefusesWhatGerritRefuses() throws Exception {
+    String change = pushChange();
+    String[] invalid = {
+      "{}",
+      "{\"labels\":{\"Code-Review\":5}}",
+      "{\"labels\":{\"No-Such-Label\":1}}",
+      "{\"comments\":[{\"path\":\"no/such/file\",\"message\":\"x\"}]}",
+      // Nothing of a refused review is published, not even its valid parts.
+      "{\"message\":\"kept out\",\"labels\":{\"Code-Review\":5}}",
+      "{\"message\":\"kept out\",\"comments\":[{\"path\":\"no/such/file\","
+          + "\"message\":\"x\"}]}",
+    };
+    for (String json : invalid) {
+      JsonObject args = JsonParser.parseString(json).getAsJsonObject();
+      args.addProperty("change_id", change);
+      JsonObject refused = toolResult(adminRestSession, "post_review_comment", args);
+      assertWithMessage(json).that(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+    }
+    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).isEmpty();
+    assertThat(
+            gApi.changes().id(change).get().messages.stream()
+                .anyMatch(m -> m.message.contains("kept out")))
+        .isFalse();
   }
 
   @Test

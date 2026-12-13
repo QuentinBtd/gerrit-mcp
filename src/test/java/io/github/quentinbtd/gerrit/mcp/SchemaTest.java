@@ -56,6 +56,71 @@ public class SchemaTest {
   }
 
   @Test
+  public void validatesBooleansIntegerMapsAndListsOfObjects() throws Exception {
+    JsonObject schema =
+        new Schema()
+            .bool("flag", "A flag.")
+            .integers("labels", "Votes.")
+            .objects(
+                "comments",
+                "Comments.",
+                new Schema()
+                    .string("path", "A path.")
+                    .integer("line", "A line.", 1)
+                    .required("path"))
+            .build();
+    JsonObject properties = schema.getAsJsonObject("properties");
+    assertThat(properties.get("flag").toString())
+        .isEqualTo("{\"type\":\"boolean\",\"description\":\"A flag.\"}");
+    assertThat(properties.get("labels").toString())
+        .isEqualTo(
+            "{\"type\":\"object\",\"description\":\"Votes.\","
+                + "\"additionalProperties\":{\"type\":\"integer\"}}");
+    assertThat(properties.getAsJsonObject("comments").getAsJsonObject("items").toString())
+        .isEqualTo(
+            new Schema()
+                .string("path", "A path.")
+                .integer("line", "A line.", 1)
+                .required("path")
+                .build()
+                .toString());
+
+    Schema.validate(
+        schema,
+        args(
+            "{\"flag\":true,\"labels\":{\"Code-Review\":-1},"
+                + "\"comments\":[{\"path\":\"a\",\"line\":3},{\"path\":\"b\"}]}"));
+    String[][] invalid = {
+      {"{\"flag\":\"true\"}", "Argument flag must be true or false"},
+      {"{\"labels\":[1]}", "Argument labels must be an object with integer values"},
+      {
+        "{\"labels\":{\"Code-Review\":\"+1\"}}",
+        "Argument labels must be an object with integer values"
+      },
+      {
+        "{\"labels\":{\"Code-Review\":1.5}}",
+        "Argument labels must be an object with integer values"
+      },
+      {"{\"comments\":{}}", "Argument comments must be a list of objects"},
+      {"{\"comments\":[\"a\"]}", "Argument comments must be a list of objects"},
+      {"{\"comments\":[{\"line\":3}]}", "In comments: Missing required argument: path"},
+      {
+        "{\"comments\":[{\"path\":\"a\",\"line\":0}]}",
+        "In comments: Argument line must be at least 1"
+      },
+      {
+        "{\"comments\":[{\"path\":\"a\",\"x\":0}]}",
+        "In comments: Unknown argument: x (allowed: path, line)"
+      },
+    };
+    for (String[] c : invalid) {
+      BadRequestException e =
+          assertThrows(BadRequestException.class, () -> Schema.validate(schema, args(c[0])));
+      assertThat(e).hasMessageThat().isEqualTo(c[1]);
+    }
+  }
+
+  @Test
   public void acceptsValidArguments() throws Exception {
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\",\"limit\":5}"));
     Schema.validate(SCHEMA, args("{\"query\":\"is:open\"}"));

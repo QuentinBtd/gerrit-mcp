@@ -43,6 +43,7 @@ Write tools are offered only when the administrator sets `plugin.mcp.writeTools 
 | `set_work_in_progress` | Mark a change as work in progress. |
 | `set_ready_for_review` | Mark a work-in-progress change as ready for review. |
 | `add_reviewer` | Add one user as a reviewer of a change. |
+| `post_review_comment` | Publish a review: message, label votes and comments on files. |
 
 More write tools are planned. Submit, abandon, revert, deletions and
 administration are out of scope.

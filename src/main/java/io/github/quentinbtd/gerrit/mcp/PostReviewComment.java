@@ -1,0 +1,145 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ReviewInput;
+import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
+import com.google.gerrit.extensions.client.ListChangesOption;
+import com.google.gerrit.extensions.common.LabelInfo;
+import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.inject.Inject;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
+final class PostReviewComment implements Tool {
+  private final GerritApi gApi;
+
+  @Inject
+  PostReviewComment(GerritApi gApi) {
+    this.gApi = gApi;
+  }
+
+  @Override
+  public String name() {
+    return "post_review_comment";
+  }
+
+  @Override
+  public String description() {
+    return "Publishes a review on one revision (patch set) of a change, in a single step: a"
+        + " message, votes on labels, and comments on files, any of them. Everything is"
+        + " visible to others at once and they are notified by email; nothing is saved as a"
+        + " draft and the caller's existing drafts are left alone. Votes need the right to"
+        + " vote that value on that label. Calling again with the same comments does not post"
+        + " them twice. Returns the votes that were applied.";
+  }
+
+  @Override
+  public boolean readOnly() {
+    return false;
+  }
+
+  @Override
+  public JsonObject inputSchema() {
+    return new Schema()
+        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("revision", Lookup.REVISION_DESCRIPTION)
+        .string("message", "The review message, about the change as a whole.")
+        .integers(
+            "labels",
+            "Votes, by label name ({\"Code-Review\": 1}). The labels of a change and the values"
+                + " they allow are in \"labels\" of get_change_details. 0 removes the caller's"
+                + " vote.")
+        .objects(
+            "comments",
+            "Comments on files of the revision.",
+            new Schema()
+                .string("path", GetFileDiff.FILE_PATH_DESCRIPTION)
+                .integer(
+                    "line",
+                    "Line of the file in this revision, as in the \"+\" side of get_file_diff."
+                        + " Omit to comment on the whole file.",
+                    1)
+                .string("message", "The comment.")
+                .bool(
+                    "unresolved",
+                    "true when the comment asks for something to be done, false when it only"
+                        + " informs or settles the thread. Default: the state of the comment"
+                        + " replied to, or false.")
+                .string(
+                    "in_reply_to",
+                    "The \"id\" of the comment this one replies to, from list_change_comments;"
+                        + " use the same path and line as that comment.")
+                .required("path", "message"))
+        .required("change_id")
+        .build();
+  }
+
+  @Override
+  public Object call(JsonObject args) throws RestApiException {
+    ReviewInput review = new ReviewInput();
+    // Makes a retry after a lost answer harmless.
+    review.omitDuplicateComments = true;
+    if (args.has("message")) {
+      review.message = args.get("message").getAsString();
+    }
+    if (args.has("labels")) {
+      // Gerrit silently drops a vote on a label the change does not have, or that is not a
+      // value of its label: the review would be published without it. Values the caller may
+      // not vote are refused by Gerrit itself.
+      Map<String, LabelInfo> labels =
+          Lookup.change(gApi, args).get(ListChangesOption.DETAILED_LABELS).labels;
+      for (Map.Entry<String, JsonElement> vote : args.getAsJsonObject("labels").entrySet()) {
+        int value = vote.getValue().getAsInt();
+        LabelInfo label = labels == null ? null : labels.get(vote.getKey());
+        if (label == null || label.values == null) {
+          throw new BadRequestException(
+              "the change has no label "
+                  + vote.getKey()
+                  + (labels == null
+                      ? ""
+                      : " (labels: " + String.join(", ", labels.keySet()) + ")"));
+        }
+        if (label.values.keySet().stream().noneMatch(v -> v.trim().equals(signed(value)))) {
+          throw new BadRequestException(
+              "label "
+                  + vote.getKey()
+                  + " has no value "
+                  + value
+                  + " (values:"
+                  + String.join(",", label.values.keySet())
+                  + ")");
+        }
+        review.label(vote.getKey(), value);
+      }
+    }
+    if (args.has("comments")) {
+      review.comments = new HashMap<>();
+      for (JsonElement item : args.getAsJsonArray("comments")) {
+        JsonObject from = item.getAsJsonObject();
+        CommentInput comment = new CommentInput();
+        comment.path = from.get("path").getAsString();
+        comment.message = from.get("message").getAsString();
+        comment.line = from.has("line") ? from.get("line").getAsInt() : null;
+        comment.unresolved = from.has("unresolved") ? from.get("unresolved").getAsBoolean() : null;
+        comment.inReplyTo = from.has("in_reply_to") ? from.get("in_reply_to").getAsString() : null;
+        review.comments.computeIfAbsent(comment.path, path -> new ArrayList<>()).add(comment);
+      }
+    }
+    if (review.message == null && review.labels == null && review.comments == null) {
+      throw new BadRequestException(
+          "Give at least one of \"message\", \"labels\" and \"comments\"");
+    }
+    JsonObject result = new JsonObject();
+    result.add("labels", GSON.toJsonTree(Lookup.revision(gApi, args).review(review).labels));
+    return result;
+  }
+
+  /** A vote as Gerrit writes label values: "+1", "0", "-1". */
+  private static String signed(int value) {
+    return value > 0 ? "+" + value : Integer.toString(value);
+  }
+}

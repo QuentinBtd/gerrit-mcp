@@ -36,7 +36,8 @@ final class ToolRegistry {
       SetHashtags setHashtags,
       SetWorkInProgress setWorkInProgress,
       SetReadyForReview setReadyForReview,
-      AddReviewer addReviewer) {
+      AddReviewer addReviewer,
+      PostReviewComment postReviewComment) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -52,7 +53,8 @@ final class ToolRegistry {
             setHashtags,
             setWorkInProgress,
             setReadyForReview,
-            addReviewer)) {
+            addReviewer,
+            postReviewComment)) {
       if (tool.readOnly() || config.writeTools) {
         tools.put(tool.name(), tool);
       }

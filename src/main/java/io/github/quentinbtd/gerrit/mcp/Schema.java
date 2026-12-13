@@ -33,6 +33,26 @@ final class Schema {
     return this;
   }
 
+  Schema bool(String name, String description) {
+    return property(name, "boolean", description);
+  }
+
+  /** An object whose values are integers, like label votes. */
+  Schema integers(String name, String description) {
+    property(name, "object", description);
+    JsonObject values = new JsonObject();
+    values.addProperty("type", "integer");
+    properties.getAsJsonObject(name).add("additionalProperties", values);
+    return this;
+  }
+
+  /** A list of objects that each follow {@code item}. */
+  Schema objects(String name, String description, Schema item) {
+    property(name, "array", description);
+    properties.getAsJsonObject(name).add("items", item.build());
+    return this;
+  }
+
   Schema integer(String name, String description, int minimum) {
     property(name, "integer", description);
     properties.getAsJsonObject(name).addProperty("minimum", minimum);
@@ -83,42 +103,96 @@ final class Schema {
                 + String.join(", ", properties.keySet())
                 + ")");
       }
-      String type = property.get("type").getAsString();
-      if (type.equals("string")) {
-        if (!JsonRpc.isString(value)) {
-          throw new BadRequestException("Argument " + name + " must be a string");
-        }
-        if (value.getAsString().isBlank()) {
-          throw new BadRequestException("Argument " + name + " must not be empty");
-        }
-        if (!wellFormed(value)) {
-          throw new BadRequestException("Argument " + name + " must be well-formed Unicode text");
-        }
-      } else if (type.equals("array")) {
-        boolean valid = value.isJsonArray();
-        for (int i = 0; valid && i < value.getAsJsonArray().size(); i++) {
-          JsonElement item = value.getAsJsonArray().get(i);
-          valid = JsonRpc.isString(item) && !item.getAsString().isBlank() && wellFormed(item);
-        }
-        if (!valid) {
-          throw new BadRequestException(
-              "Argument " + name + " must be a list of non-empty strings of well-formed Unicode");
-        }
-      } else {
-        int number;
-        try {
-          if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
-            throw new ArithmeticException();
+      switch (property.get("type").getAsString()) {
+        case "string" -> {
+          if (!JsonRpc.isString(value)) {
+            throw new BadRequestException("Argument " + name + " must be a string");
           }
-          number = value.getAsBigDecimal().intValueExact();
-        } catch (ArithmeticException | NumberFormatException e) {
-          throw new BadRequestException("Argument " + name + " must be an integer");
+          if (value.getAsString().isBlank()) {
+            throw new BadRequestException("Argument " + name + " must not be empty");
+          }
+          if (!wellFormed(value)) {
+            throw new BadRequestException("Argument " + name + " must be well-formed Unicode text");
+          }
         }
-        int minimum = property.get("minimum").getAsInt();
-        if (number < minimum) {
-          throw new BadRequestException("Argument " + name + " must be at least " + minimum);
+        case "boolean" -> {
+          if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new BadRequestException("Argument " + name + " must be true or false");
+          }
+        }
+        case "integer" -> {
+          Integer number = integer(value);
+          if (number == null) {
+            throw new BadRequestException("Argument " + name + " must be an integer");
+          }
+          if (property.has("minimum") && number < property.get("minimum").getAsInt()) {
+            throw new BadRequestException(
+                "Argument " + name + " must be at least " + property.get("minimum").getAsInt());
+          }
+        }
+        case "object" -> {
+          boolean valid = value.isJsonObject();
+          if (valid) {
+            for (Map.Entry<String, JsonElement> entry : value.getAsJsonObject().entrySet()) {
+              valid &=
+                  !entry.getKey().isBlank()
+                      && UTF_8.newEncoder().canEncode(entry.getKey())
+                      && integer(entry.getValue()) != null;
+            }
+          }
+          if (!valid) {
+            throw new BadRequestException(
+                "Argument " + name + " must be an object with integer values");
+          }
+        }
+        default -> {
+          JsonObject items = property.getAsJsonObject("items");
+          if (items.get("type").getAsString().equals("object")) {
+            listOfObjects(name, items, value);
+          } else {
+            boolean valid = value.isJsonArray();
+            for (int i = 0; valid && i < value.getAsJsonArray().size(); i++) {
+              JsonElement item = value.getAsJsonArray().get(i);
+              valid = JsonRpc.isString(item) && !item.getAsString().isBlank() && wellFormed(item);
+            }
+            if (!valid) {
+              throw new BadRequestException(
+                  "Argument "
+                      + name
+                      + " must be a list of non-empty strings of well-formed Unicode");
+            }
+          }
         }
       }
+    }
+  }
+
+  private static void listOfObjects(String name, JsonObject items, JsonElement value)
+      throws BadRequestException {
+    boolean valid = value.isJsonArray();
+    for (int i = 0; valid && i < value.getAsJsonArray().size(); i++) {
+      valid = value.getAsJsonArray().get(i).isJsonObject();
+    }
+    if (!valid) {
+      throw new BadRequestException("Argument " + name + " must be a list of objects");
+    }
+    for (JsonElement item : value.getAsJsonArray()) {
+      try {
+        validate(items, item.getAsJsonObject());
+      } catch (BadRequestException e) {
+        throw new BadRequestException("In " + name + ": " + e.getMessage());
+      }
+    }
+  }
+
+  /** The value as an int, or null when it is not an integer that fits one. */
+  private static Integer integer(JsonElement value) {
+    try {
+      return value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()
+          ? value.getAsBigDecimal().intValueExact()
+          : null;
+    } catch (ArithmeticException | NumberFormatException e) {
+      return null;
     }
   }
 
