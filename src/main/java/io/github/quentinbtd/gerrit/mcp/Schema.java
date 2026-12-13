@@ -1,5 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -71,6 +73,10 @@ final class Schema {
         }
         if (value.getAsString().isBlank()) {
           throw new BadRequestException("Argument " + name + " must not be empty");
+        }
+        // An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead.
+        if (!UTF_8.newEncoder().canEncode(value.getAsString())) {
+          throw new BadRequestException("Argument " + name + " must be well-formed Unicode text");
         }
       } else {
         int number;

@@ -37,6 +37,9 @@ public class SchemaTest {
     assertThat(messageOf("{}")).isEqualTo("Missing required argument: query");
     assertThat(messageOf("{\"query\":\"\"}")).isEqualTo("Argument query must not be empty");
     assertThat(messageOf("{\"query\":5}")).isEqualTo("Argument query must be a string");
+    // An unpaired surrogate cannot be stored: Gerrit would silently write "?" instead.
+    assertThat(messageOf("{\"query\":\"a\\uD800\"}"))
+        .isEqualTo("Argument query must be well-formed Unicode text");
     assertThat(messageOf("{\"query\":null}")).isEqualTo("Argument query must be a string");
     assertThat(messageOf("{\"query\":\"a\",\"limit\":\"5\"}"))
         .isEqualTo("Argument limit must be an integer");
