@@ -1,7 +1,8 @@
 # Configuration
 
 Settings go in `$GERRIT_SITE/etc/gerrit.config`, in the `plugin.@PLUGIN@` section. They are
-read when the plugin starts: restart or reload the plugin after a change.
+read from the configuration Gerrit loaded when it started: restart Gerrit after a change.
+Reloading the plugin is not enough.
 
 ```ini
 [plugin "@PLUGIN@"]

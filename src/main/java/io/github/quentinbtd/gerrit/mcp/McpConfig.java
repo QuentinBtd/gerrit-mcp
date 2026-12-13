@@ -6,7 +6,7 @@ import com.google.gerrit.server.config.PluginConfigFactory;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 
-/** The plugin.mcp section of gerrit.config, read when the plugin starts. */
+/** The plugin.mcp section of gerrit.config, as Gerrit loaded it when it started. */
 @Singleton
 final class McpConfig {
   final boolean enabled;
