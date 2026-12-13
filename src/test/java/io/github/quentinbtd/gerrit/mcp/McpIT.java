@@ -843,6 +843,23 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(impostor)).startsWith("Not found: ");
     assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
 
+    // Same with another case: Gerrit tells "Jane2@" from "jane2@" by default.
+    assertThat(
+            accountCreator
+                .create("Jane2@example.com", "jane2@example.com", "Impostor 2", null)
+                .username())
+        .isEqualTo("Jane2@example.com");
+    // Digits are an account number, never a username: Gerrit looks numbers up first.
+    assertThat(accountCreator.create("424242", "digits@example.com", "Digits", null).username())
+        .isEqualTo("424242");
+    for (String reviewer : new String[] {"Jane2@example.com", "424242"}) {
+      args.addProperty("reviewer", reviewer);
+      JsonObject refused = toolResult(adminRestSession, "add_reviewer", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Not found: ");
+    }
+    assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
+
     // Gerrit can fall back to a group named like the account number.
     String userId = Integer.toString(user.id().get());
     gApi.groups().create(userId);

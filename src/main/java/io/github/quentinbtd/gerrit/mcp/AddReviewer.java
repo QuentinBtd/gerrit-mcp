@@ -45,8 +45,9 @@ final class AddReviewer implements Tool {
         .string(
             "reviewer",
             "The user to add: an account number (\"1000042\"), a primary email address"
-                + " (\"jane@example.com\") or a username. A full name is not accepted; a"
-                + " username containing \"@\" is not either, use the account number.")
+                + " exactly as Gerrit shows it (\"jane@example.com\"), or a username. A full"
+                + " name is not accepted. A username made of digits or containing \"@\" is not"
+                + " either: use the account number.")
         .required("change_id", "reviewer")
         .build();
   }
@@ -64,19 +65,24 @@ final class AddReviewer implements Tool {
     }
     String id = Integer.toString(account._accountId);
     // Gerrit also matches full names and falls back to a search: only an exact identifier is
-    // sure to name the user the caller means. With "@" it must be the email address, because
-    // Gerrit would first pick an account whose username is that address.
-    boolean exact =
-        reviewer.contains("@")
-            ? reviewer.equalsIgnoreCase(account.email)
-            : reviewer.equals(id) || reviewer.equals(account.username);
+    // sure to name the user the caller means. Its lookup order decides what a value can be:
+    // digits are an account number before a username, and a value with "@" would be taken as
+    // a username before an email address, so that one must be the email address, in its case.
+    boolean exact;
+    if (reviewer.contains("@")) {
+      exact = reviewer.equals(account.email);
+    } else if (reviewer.chars().allMatch(c -> c >= '0' && c <= '9')) {
+      exact = reviewer.equals(id);
+    } else {
+      exact = reviewer.equals(account.username);
+    }
     if (!exact) {
       throw notFound(reviewer);
     }
     // When the account cannot be added, Gerrit falls back to a group named like the number.
     if (groupExists(id)) {
       throw new ResourceConflictException(
-          "a group is named \"" + id + "\" like this account number; add the reviewer in Gerrit");
+          "the account number " + id + " also identifies a group; add the reviewer in Gerrit");
     }
     ReviewerInput input = new ReviewerInput();
     input.reviewer = id;
