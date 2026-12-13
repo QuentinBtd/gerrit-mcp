@@ -124,15 +124,18 @@ final class Schema {
   }
 
   /**
-   * A short label (a topic, a hashtag) exactly as Gerrit will store it. Gerrit trims such values
-   * and turns control characters into spaces: the first is done here, at least as widely as Gerrit
-   * does, so that tools can report the stored value; the second is refused because the result would
-   * not be what was asked for.
+   * A short label (a topic, a hashtag) exactly as Gerrit will store it, so that tools can report
+   * the stored value. Ordinary surrounding whitespace is trimmed, as Gerrit does for both. Other
+   * surrounding whitespace (a no-break space), which Gerrit keeps on topics but strips from
+   * hashtags, and control characters, which it stores as spaces, are refused.
    */
   static String label(String name, String value) throws BadRequestException {
-    String label = CharMatcher.whitespace().trimFrom(value);
+    String label = value.trim();
     if (label.isEmpty()) {
       throw new BadRequestException("Argument " + name + " must not be empty");
+    }
+    if (!CharMatcher.whitespace().trimFrom(label).equals(label)) {
+      throw new BadRequestException("Argument " + name + " must not start or end with a space");
     }
     // Gerrit sets no limit, but its index cannot hold a term above 32766 bytes and a change
     // that cannot be indexed is broken. Longer existing labels are left to the REST API.

@@ -45,8 +45,11 @@ public class SchemaTest {
 
   @Test
   public void labelsAreTrimmedAsGerritDoes() throws Exception {
-    assertThat(Schema.label("topic", " \u00a0my topic\n")).isEqualTo("my topic");
+    assertThat(Schema.label("topic", " my topic\n")).isEqualTo("my topic");
+    // Gerrit keeps a no-break space around a topic but strips it from a hashtag: refused.
     assertThrows(BadRequestException.class, () -> Schema.label("topic", "\u00a0"));
+    assertThrows(BadRequestException.class, () -> Schema.label("topic", "release\u00a0"));
+    assertThrows(BadRequestException.class, () -> Schema.label("topic", " \u00a0release"));
     assertThrows(BadRequestException.class, () -> Schema.label("topic", "a\nb"));
     assertThat(Schema.label("topic", "a".repeat(200))).hasLength(200);
     assertThrows(BadRequestException.class, () -> Schema.label("topic", "a".repeat(201)));
