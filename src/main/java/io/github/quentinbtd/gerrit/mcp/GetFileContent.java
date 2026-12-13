@@ -11,6 +11,8 @@ import com.google.inject.Inject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 
 final class GetFileContent implements Tool {
   /** Git itself calls a file binary when a NUL byte appears in this many leading bytes. */
@@ -33,8 +35,8 @@ final class GetFileContent implements Tool {
     return "Returns the full content of one file as it is in one revision (patch set) of a change,"
         + " as plain text. The file does not have to be modified by the change: any file of the"
         + " repository at that revision can be read, which gives the context around a diff."
-        + " Binary files are refused. Long files are cut and end with a \"[truncated: ...]\""
-        + " line.";
+        + " Binary files are refused. A file that is not valid UTF-8 starts with a \"[note:"
+        + " ...]\" line. Long files are cut and end with a \"[truncated: ...]\" line.";
   }
 
   @Override
@@ -72,6 +74,18 @@ final class GetFileContent implements Tool {
             path + " is a binary file (" + file.length + " bytes); only text files can be read");
       }
     }
-    return new String(file, UTF_8);
+    return decode(file);
+  }
+
+  /**
+   * Decodes as UTF-8; other encodings are still returned, but flagged instead of altered silently.
+   */
+  static String decode(byte[] file) {
+    try {
+      return UTF_8.newDecoder().decode(ByteBuffer.wrap(file)).toString();
+    } catch (CharacterCodingException e) {
+      return "[note: this file is not valid UTF-8; undecodable bytes are shown as \uFFFD]\n"
+          + new String(file, UTF_8);
+    }
   }
 }
