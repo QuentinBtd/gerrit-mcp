@@ -818,6 +818,12 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(unknown)).contains("nobody-by-that-name");
     assertThat(gApi.changes().id(change).get().reviewers).isEmpty();
 
+    // Only one account at a time: a group would add, and give access to, all its members.
+    args.addProperty("reviewer", "Registered Users");
+    JsonObject group = toolResult(adminRestSession, "add_reviewer", args);
+    assertThat(group.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(group)).startsWith("Not found: ");
+
     args.addProperty("reviewer", user.username());
     JsonObject added =
         JsonParser.parseString(toolText(adminRestSession, "add_reviewer", args)).getAsJsonObject();

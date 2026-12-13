@@ -42,7 +42,7 @@ Write tools are offered only when the administrator sets `plugin.mcp.writeTools 
 | `set_hashtags` | Add and remove hashtags of a change. |
 | `set_work_in_progress` | Mark a change as work in progress. |
 | `set_ready_for_review` | Mark a work-in-progress change as ready for review. |
-| `add_reviewer` | Add a reviewer (a user or a group) to a change. |
+| `add_reviewer` | Add one user as a reviewer of a change. |
 
 More write tools are planned. Submit, abandon, revert, deletions and
 administration are out of scope.
