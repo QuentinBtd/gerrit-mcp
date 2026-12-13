@@ -14,6 +14,7 @@ import com.google.gerrit.acceptance.RestSession;
 import com.google.gerrit.acceptance.TestPlugin;
 import com.google.gerrit.acceptance.config.GerritConfig;
 import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
+import com.google.gerrit.common.RawInputUtil;
 import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
@@ -921,26 +922,52 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(inline.unresolved).isTrue();
     assertThat(inline.author._accountId).isEqualTo(user.id().get());
 
-    // A retry after a lost answer does not post the comments twice.
-    toolText(userRestSession, "post_review_comment", args);
-    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).hasSize(2);
-
-    // A reply resolves the thread.
-    JsonObject reply =
+    // A second thread on the same line; both get the same reply, and both replies are kept.
+    JsonObject second =
         JsonParser.parseString(
-                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Done\","
-                    + "\"unresolved\":false}]}")
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"And test it\","
+                    + "\"unresolved\":true}]}")
             .getAsJsonObject();
-    reply.addProperty("change_id", change);
-    reply.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", inline.id);
-    toolText(adminRestSession, "post_review_comment", reply);
-    CommentInfo done =
+    second.addProperty("change_id", change);
+    toolText(userRestSession, "post_review_comment", second);
+    String other =
+        gApi.changes().id(change).commentsRequest().getAsList().stream()
+            .filter(c -> c.message.equals("And test it"))
+            .findFirst()
+            .orElseThrow()
+            .id;
+    for (String parent : new String[] {inline.id, other}) {
+      JsonObject reply =
+          JsonParser.parseString(
+                  "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Done\","
+                      + "\"unresolved\":false}]}")
+              .getAsJsonObject();
+      reply.addProperty("change_id", change);
+      reply.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", parent);
+      toolText(adminRestSession, "post_review_comment", reply);
+    }
+    List<CommentInfo> done =
         gApi.changes().id(change).commentsRequest().getAsList().stream()
             .filter(c -> c.message.equals("Done"))
-            .findFirst()
-            .orElseThrow();
-    assertThat(done.inReplyTo).isEqualTo(inline.id);
-    assertThat(done.unresolved).isFalse();
+            .toList();
+    assertThat(done.stream().map(c -> c.inReplyTo).toList()).containsExactly(inline.id, other);
+    assertThat(done.stream().allMatch(c -> !c.unresolved)).isTrue();
+
+    // A reply belongs to the patch set of its parent: on another one Gerrit would lose the
+    // thread state, or refuse, depending on its version.
+    gApi.changes().id(change).edit().modifyFile("a.txt", RawInputUtil.create("one\ntwo\nthree\n"));
+    gApi.changes().id(change).edit().publish();
+    JsonObject late =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"a.txt\",\"line\":2,\"message\":\"Really?\"}]}")
+            .getAsJsonObject();
+    late.addProperty("change_id", change);
+    late.getAsJsonArray("comments").get(0).getAsJsonObject().addProperty("in_reply_to", other);
+    JsonObject refused = toolResult(adminRestSession, "post_review_comment", late);
+    assertThat(refused.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(refused)).startsWith("Bad request: ");
+    late.addProperty("revision", "1");
+    toolText(adminRestSession, "post_review_comment", late);
   }
 
   @Test
@@ -949,6 +976,8 @@ public class McpIT extends LightweightPluginDaemonTest {
     String change = pushChange();
     String[] invalid = {
       "{}",
+      "{\"comments\":[],\"labels\":{}}",
+      "{\"comments\":[{\"path\":\"a.txt\",\"message\":\"x\",\"in_reply_to\":\"nope\"}]}",
       "{\"labels\":{\"Code-Review\":5}}",
       "{\"labels\":{\"No-Such-Label\":1}}",
       "{\"comments\":[{\"path\":\"no/such/file\",\"message\":\"x\"}]}",

@@ -3,7 +3,9 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
+import com.google.gerrit.extensions.common.CommentInfo;
 import com.google.gerrit.extensions.common.LabelInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -33,8 +35,8 @@ final class PostReviewComment implements Tool {
         + " message, votes on labels, and comments on files, any of them. Everything is"
         + " visible to others at once and they are notified by email; nothing is saved as a"
         + " draft and the caller's existing drafts are left alone. Votes need the right to"
-        + " vote that value on that label. Calling again with the same comments does not post"
-        + " them twice. Returns the votes that were applied.";
+        + " vote that value on that label. Calling again publishes everything again. Returns"
+        + " the votes that were applied.";
   }
 
   @Override
@@ -72,7 +74,8 @@ final class PostReviewComment implements Tool {
                 .string(
                     "in_reply_to",
                     "The \"id\" of the comment this one replies to, from list_change_comments;"
-                        + " use the same path and line as that comment.")
+                        + " use the same path and line as that comment, and pass its"
+                        + " \"patch_set\" as \"revision\".")
                 .required("path", "message"))
         .required("change_id")
         .build();
@@ -80,9 +83,10 @@ final class PostReviewComment implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    // Gerrit's omitDuplicateComments is not used to make retries harmless: it ignores the author
+    // and the parent, and would drop the same answer given to two threads of one line.
     ReviewInput review = new ReviewInput();
-    // Makes a retry after a lost answer harmless.
-    review.omitDuplicateComments = true;
+    RevisionApi revision = Lookup.revision(gApi, args);
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
@@ -103,7 +107,9 @@ final class PostReviewComment implements Tool {
                       ? ""
                       : " (labels: " + String.join(", ", labels.keySet()) + ")"));
         }
-        if (label.values.keySet().stream().noneMatch(v -> v.trim().equals(signed(value)))) {
+        // 0 removes a vote even on a label without that value.
+        if (value != 0
+            && label.values.keySet().stream().noneMatch(v -> v.trim().equals(signed(value)))) {
           throw new BadRequestException(
               "label "
                   + vote.getKey()
@@ -116,7 +122,8 @@ final class PostReviewComment implements Tool {
         review.label(vote.getKey(), value);
       }
     }
-    if (args.has("comments")) {
+    if (args.has("comments") && !args.getAsJsonArray("comments").isEmpty()) {
+      Map<String, String> pathOfComment = null;
       review.comments = new HashMap<>();
       for (JsonElement item : args.getAsJsonArray("comments")) {
         JsonObject from = item.getAsJsonObject();
@@ -125,7 +132,25 @@ final class PostReviewComment implements Tool {
         comment.message = from.get("message").getAsString();
         comment.line = from.has("line") ? from.get("line").getAsInt() : null;
         comment.unresolved = from.has("unresolved") ? from.get("unresolved").getAsBoolean() : null;
-        comment.inReplyTo = from.has("in_reply_to") ? from.get("in_reply_to").getAsString() : null;
+        if (from.has("in_reply_to")) {
+          comment.inReplyTo = from.get("in_reply_to").getAsString();
+          // A reply on another patch set than its parent loses the state of the thread, or is
+          // refused, depending on the Gerrit version.
+          if (pathOfComment == null) {
+            pathOfComment = new HashMap<>();
+            for (CommentInfo published : revision.commentsAsList()) {
+              pathOfComment.put(published.id, published.path);
+            }
+          }
+          if (!comment.path.equals(pathOfComment.get(comment.inReplyTo))) {
+            throw new BadRequestException(
+                "comment \""
+                    + comment.inReplyTo
+                    + "\" is not a comment on "
+                    + comment.path
+                    + " in this revision; pass the \"patch_set\" of that comment as \"revision\"");
+          }
+        }
         review.comments.computeIfAbsent(comment.path, path -> new ArrayList<>()).add(comment);
       }
     }
@@ -134,7 +159,7 @@ final class PostReviewComment implements Tool {
           "Give at least one of \"message\", \"labels\" and \"comments\"");
     }
     JsonObject result = new JsonObject();
-    result.add("labels", GSON.toJsonTree(Lookup.revision(gApi, args).review(review).labels));
+    result.add("labels", GSON.toJsonTree(revision.review(review).labels));
     return result;
   }
 
