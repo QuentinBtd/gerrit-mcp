@@ -54,7 +54,7 @@ final class PostReviewComment implements Tool {
   @Override
   public JsonObject inputSchema() {
     return new Schema()
-        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
         .string(
             "revision",
             "Revision (patch set) that was reviewed: its number (\"2\", \"_number\" of the"
@@ -181,7 +181,8 @@ final class PostReviewComment implements Tool {
           comment.parent = parent.parent;
           comment.line = parent.line;
           comment.range = parent.range;
-        } else if (comment.line != null) {
+        } else if (comment.line != null && !comment.path.startsWith("/")) {
+          // Not for pseudo-files like /COMMIT_MSG: their lines are those of a generated text.
           // Gerrit accepts any line number. A comment past the end of the file, or on a file
           // the revision deletes, would be published where nobody can read it in context.
           Integer last = lines.get(comment.path);
@@ -193,7 +194,8 @@ final class PostReviewComment implements Tool {
             throw new BadRequestException(
                 last == 0
                     ? comment.path
-                        + " has no lines in this revision; omit \"line\" to comment on the file"
+                        + " has no text lines in this revision (deleted or binary); omit"
+                        + " \"line\" to comment on the file"
                     : comment.path
                         + " has "
                         + last
@@ -216,8 +218,9 @@ final class PostReviewComment implements Tool {
 
   /**
    * Number of lines of a file in the revision, 0 when the revision does not have it (a path it
-   * deletes; an unknown path is refused by Gerrit afterwards). Counted on the content: the diff
-   * counts one line more when the file ends with a newline, and is refused for large files.
+   * deletes; an unknown path is refused by Gerrit afterwards) or when it is binary, by the rule of
+   * get_file_content. Counted on the content: the diff counts one line more when the file ends with
+   * a newline, and is refused for large files.
    */
   private static int lines(RevisionApi revision, String path) throws RestApiException {
     LineCounter counter = new LineCounter();
@@ -228,6 +231,9 @@ final class PostReviewComment implements Tool {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+    if (counter.binary) {
+      return 0;
+    }
     return (int) Math.min(Integer.MAX_VALUE, counter.lines + (counter.last == '\n' ? 0 : 1));
   }
 
@@ -235,18 +241,21 @@ final class PostReviewComment implements Tool {
   private static final class LineCounter extends OutputStream {
     long lines;
     int last = '\n';
+    boolean binary;
+    private long seen;
 
     @Override
     public void write(int b) {
-      lines += b == '\n' ? 1 : 0;
-      last = b;
+      write(new byte[] {(byte) b}, 0, 1);
     }
 
     @Override
     public void write(byte[] bytes, int offset, int length) {
       for (int i = offset; i < offset + length; i++) {
         lines += bytes[i] == '\n' ? 1 : 0;
+        binary |= bytes[i] == 0 && seen + i - offset < GetFileContent.BINARY_PROBE_BYTES;
       }
+      seen += length;
       last = length > 0 ? bytes[offset + length - 1] : last;
     }
   }

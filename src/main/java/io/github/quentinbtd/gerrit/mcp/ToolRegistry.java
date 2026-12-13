@@ -90,6 +90,9 @@ final class ToolRegistry {
     boolean failed = false;
     try {
       Schema.validate(tool.inputSchema(), args);
+      if (!tool.readOnly()) {
+        Lookup.requireProject(args);
+      }
       Object value = tool.call(args);
       // Text (a diff, a file) is returned as is; anything else as a REST-like JSON entity.
       if (value instanceof Truncation.Cut cut) {

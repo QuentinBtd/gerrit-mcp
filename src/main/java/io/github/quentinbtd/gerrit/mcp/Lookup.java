@@ -3,8 +3,10 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,6 +21,11 @@ final class Lookup {
           + " number alone (\"12345\") or the Change-Id"
           + " (\"I8473b95934b5732ac55d26311a706c9c2bde9940\") work when they identify one"
           + " change only.";
+
+  static final String WRITE_CHANGE_ID_DESCRIPTION =
+      "Identifier of the change, as \"project~number\" (\"my/project~12345\", from the"
+          + " \"project\" and \"_number\" fields of a change). Other forms are refused: to"
+          + " change something, the change must be named without ambiguity.";
 
   static final String REVISION_DESCRIPTION =
       "Revision (patch set) of the change: a patch set number (\"2\"), a commit SHA-1, or"
@@ -55,6 +62,20 @@ final class Lookup {
       return change.revision(revision);
     } catch (ResourceNotFoundException e) {
       throw new ResourceNotFoundException("the change has no revision \"" + revision + "\"");
+    }
+  }
+
+  /**
+   * Refuses, for a tool that changes something, a change_id that is not "project~number". On a
+   * server with imported changes Gerrit can resolve a bare number or a Change-Id to a change of
+   * another project, and the write would land there.
+   */
+  static void requireProject(JsonObject args) throws BadRequestException {
+    JsonElement changeId = args.get("change_id");
+    if (changeId != null && !PROJECT_AND_NUMBER.matcher(changeId.getAsString()).matches()) {
+      throw new BadRequestException(
+          "to change something, identify the change as \"project~number\" (for example"
+              + " \"my/project~12345\"), from its \"project\" and \"_number\" fields");
     }
   }
 

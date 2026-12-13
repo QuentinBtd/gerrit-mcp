@@ -41,7 +41,7 @@ final class AddReviewer implements Tool {
   @Override
   public JsonObject inputSchema() {
     return new Schema()
-        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
         .string(
             "reviewer",
             "The user to add: an account number (\"1000042\"), a primary email address"

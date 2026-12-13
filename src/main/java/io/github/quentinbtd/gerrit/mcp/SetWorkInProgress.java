@@ -34,7 +34,7 @@ final class SetWorkInProgress implements Tool {
   @Override
   public JsonObject inputSchema() {
     return new Schema()
-        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
         .string("message", "Optional message added to the change to explain why.")
         .required("change_id")
         .build();

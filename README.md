@@ -35,7 +35,8 @@ dependency, Apache-2.0.
 | `get_related_changes` | Relation chain of a revision: its descendants and ancestors. |
 
 Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true` and
-restarts Gerrit. They act as the calling user, within that user's Gerrit permissions:
+restarts Gerrit. They act as the calling user, within that user's Gerrit permissions, and
+only take a change named as `project~number`; a review must name the patch set it is about:
 
 | Tool | Purpose |
 | --- | --- |

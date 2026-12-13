@@ -18,7 +18,7 @@ import java.util.Arrays;
 
 final class GetFileContent implements Tool {
   /** Git itself calls a file binary when a NUL byte appears in this many leading bytes. */
-  private static final int BINARY_PROBE_BYTES = 8000;
+  static final int BINARY_PROBE_BYTES = 8000;
 
   private static final String NOT_UTF_8 =
       "[note: this file is not valid UTF-8; undecodable bytes are shown as \uFFFD]\n";

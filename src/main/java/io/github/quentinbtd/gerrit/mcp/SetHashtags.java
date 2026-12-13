@@ -41,7 +41,7 @@ final class SetHashtags implements Tool {
   @Override
   public JsonObject inputSchema() {
     return new Schema()
-        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
         .strings("add", "Hashtags to add, without \"#\" ([\"urgent\", \"backend\"]).")
         .strings("remove", "Hashtags to remove, without \"#\".")
         .required("change_id")

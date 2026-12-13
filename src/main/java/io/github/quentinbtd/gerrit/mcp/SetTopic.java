@@ -33,7 +33,7 @@ final class SetTopic implements Tool {
   @Override
   public JsonObject inputSchema() {
     return new Schema()
-        .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
         .string("topic", "The new topic (\"my-feature\").")
         .required("change_id", "topic")
         .build();

@@ -701,9 +701,26 @@ public class McpIT extends LightweightPluginDaemonTest {
 
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void writeToolsNeedTheProjectOfTheChange() throws Exception {
+    // A number alone can name a change of another project on servers with imported changes.
+    String number = pushChange();
+    for (String id : new String[] {number, gApi.changes().id(number).get().changeId}) {
+      JsonObject args = new JsonObject();
+      args.addProperty("change_id", id);
+      args.addProperty("topic", "wrong-change");
+      JsonObject refused = toolResult(adminRestSession, "set_topic", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+      assertThat(text(refused)).contains("project~number");
+    }
+    assertThat(gApi.changes().id(number).topic()).isEmpty();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void setTopicSetsTheTopicAsTheCaller() throws Exception {
     grantUseMcp();
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     JsonObject args = new JsonObject();
     args.addProperty("change_id", change);
     args.addProperty("topic", "my-feature");
@@ -732,7 +749,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void setHashtagsAddsAndRemovesAsTheCaller() throws Exception {
     grantUseMcp();
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     JsonObject args = new JsonObject();
     args.addProperty("change_id", change);
     JsonArray add = new JsonArray();
@@ -778,7 +795,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void workInProgressIsSetAndClearedAsTheCaller() throws Exception {
     grantUseMcp();
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     JsonObject args = new JsonObject();
     args.addProperty("change_id", change);
     args.addProperty("message", "Still missing tests");
@@ -815,7 +832,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void addReviewerAddsAnAccount() throws Exception {
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     JsonObject args = new JsonObject();
     args.addProperty("change_id", change);
     args.addProperty("reviewer", "nobody-by-that-name");
@@ -898,7 +915,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentPublishesMessageVoteAndInlineComments() throws Exception {
     grantUseMcp();
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     JsonObject args =
         JsonParser.parseString(
                 "{\"revision\":\"1\",\"message\":\"Looks"
@@ -979,7 +996,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentPutsAReplyWhereItsParentIs() throws Exception {
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     CommentInput parent = new CommentInput();
     parent.path = "a.txt";
     parent.side = Side.PARENT;
@@ -1012,7 +1029,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentLeavesDraftsAlone() throws Exception {
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     DraftInput draft = new DraftInput();
     draft.path = "a.txt";
     draft.line = 1;
@@ -1039,7 +1056,7 @@ public class McpIT extends LightweightPluginDaemonTest {
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentChecksLinesAgainstTheFile() throws Exception {
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     // a.txt is "one\ntwo\n": two lines, although Gerrit's diff counts a third, empty one.
     for (int line : new int[] {1, 2}) {
       JsonObject args =
@@ -1060,6 +1077,34 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(refused.get("isError").getAsBoolean()).isTrue();
     assertThat(text(refused)).startsWith("Bad request: ");
 
+    // Lines of the commit message are those of its diff, which has headers the content lacks:
+    // pseudo-files are not checked.
+    JsonObject subject =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"/COMMIT_MSG\",\"line\":7,\"message\":\"msg\"}]}")
+            .getAsJsonObject();
+    subject.addProperty("change_id", change);
+    subject.addProperty("revision", "1");
+    toolText(adminRestSession, "post_review_comment", subject);
+
+    // A binary file has no lines to comment on, only the file.
+    PushOneCommit.Result binary =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Binary", "image.bin", "\u0000\u0001\ndata\n")
+            .to("refs/for/master");
+    binary.assertOkStatus();
+    JsonObject onBinary =
+        JsonParser.parseString(
+                "{\"comments\":[{\"path\":\"image.bin\",\"line\":1,\"message\":\"bin\"}]}")
+            .getAsJsonObject();
+    onBinary.addProperty("change_id", project.get() + "~" + binary.getChange().getId().get());
+    onBinary.addProperty("revision", "1");
+    JsonObject noLine = toolResult(adminRestSession, "post_review_comment", onBinary);
+    assertThat(noLine.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(noLine)).startsWith("Bad request: ");
+    onBinary.getAsJsonArray("comments").get(0).getAsJsonObject().remove("line");
+    toolText(adminRestSession, "post_review_comment", onBinary);
+
     // Without a final newline the last line is a real one.
     PushOneCommit.Result unterminated =
         pushFactory
@@ -1071,7 +1116,7 @@ public class McpIT extends LightweightPluginDaemonTest {
           JsonParser.parseString(
                   "{\"comments\":[{\"path\":\"n.txt\",\"line\":" + line + ",\"message\":\"n\"}]}")
               .getAsJsonObject();
-      args.addProperty("change_id", Integer.toString(unterminated.getChange().getId().get()));
+      args.addProperty("change_id", project.get() + "~" + unterminated.getChange().getId().get());
       args.addProperty("revision", "1");
       assertThat(
               toolResult(adminRestSession, "post_review_comment", args)
@@ -1090,7 +1135,7 @@ public class McpIT extends LightweightPluginDaemonTest {
             .create(admin.newIdent(), testRepo, "Edit", "f.txt", "two\n")
             .to("refs/for/master");
     child.assertOkStatus();
-    String deletion = Integer.toString(child.getChange().getId().get());
+    String deletion = project.get() + "~" + child.getChange().getId().get();
     gApi.changes().id(deletion).edit().deleteFile("f.txt");
     gApi.changes().id(deletion).edit().publish();
     JsonObject deleted =
@@ -1110,13 +1155,13 @@ public class McpIT extends LightweightPluginDaemonTest {
                 .map(c -> c.message)
                 .toList())
         .containsExactly("gone");
-    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).hasSize(2);
+    assertThat(gApi.changes().id(change).commentsRequest().getAsList()).hasSize(3);
   }
 
   @Test
   @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
   public void postReviewCommentRefusesWhatGerritRefuses() throws Exception {
-    String change = pushChange();
+    String change = project.get() + "~" + pushChange();
     String[] invalid = {
       "{}",
       // A review names the patch set that was read: "current" may be a newer one.
