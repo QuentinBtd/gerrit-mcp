@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Relays MCP messages from stdio to the Gerrit mcp plugin over HTTP. No dependencies.
+// Not a general MCP client: the plugin answers each POST with one JSON body, never a stream.
 "use strict";
 
 const readline = require("node:readline");

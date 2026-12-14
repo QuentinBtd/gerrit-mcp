@@ -25,6 +25,7 @@ public class BundleServletTest {
     assertThat(manifest.get("version").getAsString()).isEqualTo("1.2.3");
     JsonObject url = manifest.getAsJsonObject("user_config").getAsJsonObject("gerrit_url");
     assertThat(url.get("default").getAsString()).isEqualTo("https://gerrit.example.com/");
+    assertThat(url.get("required").getAsBoolean()).isFalse();
     // Credentials are asked at installation, never shipped.
     JsonObject config = manifest.getAsJsonObject("user_config");
     assertThat(config.getAsJsonObject("username").has("default")).isFalse();

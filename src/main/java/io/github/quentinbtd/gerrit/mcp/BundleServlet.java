@@ -108,10 +108,10 @@ final class BundleServlet extends HttpServlet {
     // The JAR says "v1.2.3" and tests run without a JAR; the manifest wants a semantic version.
     manifest.addProperty(
         "version", pluginVersion == null ? "0.0.0" : pluginVersion.replaceFirst("^v", ""));
-    manifest
-        .getAsJsonObject("user_config")
-        .getAsJsonObject("gerrit_url")
-        .addProperty("default", url);
+    JsonObject gerritUrl = manifest.getAsJsonObject("user_config").getAsJsonObject("gerrit_url");
+    gerritUrl.addProperty("default", url);
+    // Clients check required fields before they apply defaults: a filled field is not required.
+    gerritUrl.addProperty("required", false);
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
       zip.putNextEntry(new ZipEntry("manifest.json"));
