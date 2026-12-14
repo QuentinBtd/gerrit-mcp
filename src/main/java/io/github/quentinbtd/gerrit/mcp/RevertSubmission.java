@@ -35,7 +35,9 @@ final class RevertSubmission implements Tool {
         + " creates the reverts again. The reverts are created one by one: if the call"
         + " fails, some may exist already; look for them with query_changes and"
         + " \"revertof:<number>\", for each change of the submission, before calling again."
-        + " Returns the new changes in \"revert_changes\".";
+        + " Returns the new changes in \"revert_changes\": check them against the changes"
+        + " you expect, as Gerrit decides what the submission is, and may miss changes"
+        + " submitted moments ago.";
   }
 
   @Override
