@@ -11,10 +11,7 @@ import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 final class PublishDrafts implements Tool {
   private final GerritApi gApi;
@@ -35,8 +32,8 @@ final class PublishDrafts implements Tool {
         + " an optional message: they become visible to others at once and Gerrit notifies them"
         + " by email as for a review made in its UI (not on a work-in-progress change whose"
         + " \"has_review_started\" is false). Drafts on other revisions are left alone;"
-        + " list_draft_comments shows the \"patch_set\" of each draft. Returns the number of"
-        + " comments published.";
+        + " list_draft_comments shows the \"patch_set\" of each draft. A draft saved"
+        + " while this runs is published too. Returns the number of drafts found.";
   }
 
   @Override
@@ -57,32 +54,22 @@ final class PublishDrafts implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     RevisionApi revision = PostReviewComment.reviewed(gApi, args);
-    // Named one by one: a draft saved while this runs is not published with the others.
     CommitInfo commit = revision.commit(false);
-    // A draft on the old side of the diff sits on a parent, or for a merge on a commit Gerrit
-    // makes up, which cannot be checked.
-    Set<String> commits = new HashSet<>();
-    commits.add(commit.commit);
-    commit.parents.forEach(parent -> commits.add(parent.commit));
-    List<String> drafts = new ArrayList<>();
-    for (CommentInfo draft : revision.draftsAsList()) {
+    List<CommentInfo> drafts = revision.draftsAsList();
+    for (CommentInfo draft : drafts) {
       // On servers with imported changes Gerrit can list the drafts of a change of another
       // project that has the same number: they sit on another commit.
-      if (draft.commitId != null
-          && !commits.contains(draft.commitId)
-          && !(draft.side == Side.PARENT && commit.parents.size() > 1)) {
+      if (draft.commitId != null && !draft.commitId.equals(expectedCommit(commit, draft))) {
         throw new ResourceConflictException(
             "some of your drafts on this change number belong to another change; publish them"
                 + " in Gerrit");
       }
-      drafts.add(draft.id);
     }
     if (drafts.isEmpty()) {
       throw new BadRequestException("you have no draft comments on this revision");
     }
     ReviewInput review = new ReviewInput();
     review.drafts = ReviewInput.DraftHandling.PUBLISH;
-    review.draftIdsToPublish = drafts;
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
@@ -90,5 +77,20 @@ final class PublishDrafts implements Tool {
     JsonObject result = new JsonObject();
     result.addProperty("published", drafts.size());
     return result;
+  }
+
+  /**
+   * The commit a draft of this revision sits on: the revision's, or for the old side of the diff
+   * its parent. For a merge without a numbered parent that is a commit Gerrit makes up: the draft's
+   * own is taken, as it cannot be checked.
+   */
+  private static String expectedCommit(CommitInfo commit, CommentInfo draft) {
+    if (draft.side != Side.PARENT) {
+      return commit.commit;
+    }
+    int parent = draft.parent != null ? draft.parent : commit.parents.size() == 1 ? 1 : 0;
+    return parent >= 1 && parent <= commit.parents.size()
+        ? commit.parents.get(parent - 1).commit
+        : draft.parent == null ? draft.commitId : null;
   }
 }

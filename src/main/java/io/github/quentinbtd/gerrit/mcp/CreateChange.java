@@ -6,6 +6,7 @@ import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.util.Locale;
 
 final class CreateChange implements Tool {
   private final GerritApi gApi;
@@ -57,10 +58,8 @@ final class CreateChange implements Tool {
   public Object call(JsonObject args) throws RestApiException {
     // Gerrit looks a given Change-Id up among all changes, hidden ones included, and its
     // answer would tell whether one has it.
-    if (args.get("subject")
-        .getAsString()
-        .lines()
-        .anyMatch(l -> l.strip().regionMatches(true, 0, "Change-Id:", 0, 10))) {
+    // Anywhere in the text: Gerrit and JGit trim more than one would think before reading it.
+    if (args.get("subject").getAsString().toLowerCase(Locale.ROOT).contains("change-id:")) {
       throw new BadRequestException(
           "leave the Change-Id footer out of \"subject\": Gerrit generates it");
     }

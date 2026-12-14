@@ -53,7 +53,9 @@ final class GetBugsFromCl implements Tool {
     Set<String> bugs = new LinkedHashSet<>();
     // Footers are the last paragraph of the message: the same words in the body are prose.
     String message = commitMessage.replace("\r\n", "\n").strip();
-    for (String line : message.substring(message.lastIndexOf("\n\n") + 1).split("\n")) {
+    int footers = message.lastIndexOf("\n\n");
+    // Without a blank line there is a subject and no footer.
+    for (String line : footers < 0 ? new String[0] : message.substring(footers).split("\n")) {
       Matcher footer = FOOTER.matcher(line);
       if (footer.matches()) {
         for (String bug : footer.group(1).split("[,\\s]+")) {

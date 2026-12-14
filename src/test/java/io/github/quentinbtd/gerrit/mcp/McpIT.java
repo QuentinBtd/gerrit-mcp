@@ -872,7 +872,7 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject footer = toolResult(adminRestSession, "create_change", args);
     assertThat(footer.get("isError").getAsBoolean()).isTrue();
     assertThat(text(footer)).startsWith("Bad request: ");
-    args.addProperty("subject", " change-id: I8473b95934b5732ac55d26311a706c9c2bde9940");
+    args.addProperty("subject", "\u0001change-id: I8473b95934b5732ac55d26311a706c9c2bde9940");
     assertThat(text(toolResult(adminRestSession, "create_change", args)))
         .startsWith("Bad request: ");
     args.addProperty("subject", "Created by an agent");
