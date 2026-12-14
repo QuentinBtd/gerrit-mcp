@@ -828,12 +828,28 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(toolResult(adminRestSession, "publish_drafts", args).get("isError").getAsBoolean())
         .isTrue();
     args.addProperty("revision", "1");
-    assertThat(toolText(adminRestSession, "publish_drafts", args)).isEqualTo("{\"published\":1}");
+    // A reply to a comment on the old side of the diff sits on the parent commit.
+    ReviewInput.CommentInput old = new ReviewInput.CommentInput();
+    old.path = "a.txt";
+    old.side = Side.PARENT;
+    old.message = "On the old side";
+    ReviewInput oldSide = new ReviewInput();
+    oldSide.comments = ImmutableMap.of("a.txt", List.of(old));
+    gApi.changes().id(number).current().review(oldSide);
+    JsonObject reply =
+        JsonParser.parseString("{\"path\":\"a.txt\",\"message\":\"Old side reply\"}")
+            .getAsJsonObject();
+    reply.addProperty("change_id", project.get() + "~" + number);
+    reply.addProperty("revision", "1");
+    reply.addProperty(
+        "in_reply_to", gApi.changes().id(number).commentsRequest().getAsList().get(0).id);
+    toolText(adminRestSession, "post_draft_comment", reply);
+    assertThat(toolText(adminRestSession, "publish_drafts", args)).isEqualTo("{\"published\":2}");
     assertThat(
             gApi.changes().id(number).commentsRequest().getAsList().stream()
                 .map(c -> c.message)
                 .toList())
-        .containsExactly("Now public");
+        .containsExactly("On the old side", "Now public", "Old side reply");
     assertThat(gApi.changes().id(number).current().draftsAsList()).isEmpty();
   }
 
@@ -856,6 +872,9 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject footer = toolResult(adminRestSession, "create_change", args);
     assertThat(footer.get("isError").getAsBoolean()).isTrue();
     assertThat(text(footer)).startsWith("Bad request: ");
+    args.addProperty("subject", " change-id: I8473b95934b5732ac55d26311a706c9c2bde9940");
+    assertThat(text(toolResult(adminRestSession, "create_change", args)))
+        .startsWith("Bad request: ");
     args.addProperty("subject", "Created by an agent");
 
     // Not without the right to upload changes for review.

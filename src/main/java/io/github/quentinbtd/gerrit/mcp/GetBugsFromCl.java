@@ -44,9 +44,15 @@ final class GetBugsFromCl implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    JsonObject result = new JsonObject();
+    result.add("bugs", GSON.toJsonTree(bugs(Lookup.revision(gApi, args).commit(false).message)));
+    return result;
+  }
+
+  static Set<String> bugs(String commitMessage) {
     Set<String> bugs = new LinkedHashSet<>();
     // Footers are the last paragraph of the message: the same words in the body are prose.
-    String message = Lookup.revision(gApi, args).commit(false).message.strip();
+    String message = commitMessage.replace("\r\n", "\n").strip();
     for (String line : message.substring(message.lastIndexOf("\n\n") + 1).split("\n")) {
       Matcher footer = FOOTER.matcher(line);
       if (footer.matches()) {
@@ -55,8 +61,6 @@ final class GetBugsFromCl implements Tool {
         }
       }
     }
-    JsonObject result = new JsonObject();
-    result.add("bugs", GSON.toJsonTree(bugs));
-    return result;
+    return bugs;
   }
 }

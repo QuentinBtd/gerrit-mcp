@@ -57,7 +57,10 @@ final class CreateChange implements Tool {
   public Object call(JsonObject args) throws RestApiException {
     // Gerrit looks a given Change-Id up among all changes, hidden ones included, and its
     // answer would tell whether one has it.
-    if (args.get("subject").getAsString().lines().anyMatch(l -> l.startsWith("Change-Id:"))) {
+    if (args.get("subject")
+        .getAsString()
+        .lines()
+        .anyMatch(l -> l.strip().regionMatches(true, 0, "Change-Id:", 0, 10))) {
       throw new BadRequestException(
           "leave the Change-Id footer out of \"subject\": Gerrit generates it");
     }
