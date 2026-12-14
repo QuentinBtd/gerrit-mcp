@@ -4,6 +4,7 @@ import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.client.Comment;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.common.CommentInfo;
 import com.google.gerrit.extensions.common.LabelInfo;
@@ -56,12 +57,7 @@ final class PostReviewComment implements Tool {
   public JsonObject inputSchema() {
     return new Schema()
         .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
-        .string(
-            "revision",
-            "Revision (patch set) that was reviewed: its number (\"2\", \"_number\" of the"
-                + " current revision in get_change_details) or its commit SHA-1. \"current\" is"
-                + " refused: a newer patch set may have been uploaded since the change was"
-                + " read.")
+        .string("revision", REVIEWED_REVISION_DESCRIPTION)
         .string("message", "The review message, about the change as a whole.")
         .integers(
             "labels",
@@ -71,26 +67,7 @@ final class PostReviewComment implements Tool {
         .objects(
             "comments",
             "Comments on files of the revision.",
-            new Schema()
-                .string("path", GetFileDiff.FILE_PATH_DESCRIPTION)
-                .integer(
-                    "line",
-                    "Line of the file in this revision, as in the \"+\" side of get_file_diff."
-                        + " Omit to comment on the whole file.",
-                    1)
-                .string("message", "The comment.")
-                .bool(
-                    "unresolved",
-                    "true when the comment asks for something to be done, false when it only"
-                        + " informs or settles the thread. Default: the state of the comment"
-                        + " replied to, or false.")
-                .string(
-                    "in_reply_to",
-                    "The \"id\" of the comment this one replies to, from list_change_comments;"
-                        + " use the same path as that comment; \"revision\" must be its"
-                        + " \"patch_set\". The reply is placed where that comment is: \"line\""
-                        + " is ignored.")
-                .required("path", "message"))
+            commentFields(new Schema()).required("path", "message"))
         .required("change_id", "revision")
         .build();
   }
@@ -102,14 +79,7 @@ final class PostReviewComment implements Tool {
     ReviewInput review = new ReviewInput();
     // Gerrit's default, stated because the description promises it.
     review.drafts = ReviewInput.DraftHandling.KEEP;
-    // "current" is resolved now, and may be a patch set uploaded after the one that was read:
-    // votes and comments would land on code the caller has not seen.
-    if (args.get("revision").getAsString().equals("current")) {
-      throw new BadRequestException(
-          "\"revision\" must name the patch set that was reviewed (its number or commit SHA-1),"
-              + " not \"current\"");
-    }
-    RevisionApi revision = Lookup.revision(gApi, args);
+    RevisionApi revision = reviewed(gApi, args);
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
@@ -147,64 +117,12 @@ final class PostReviewComment implements Tool {
       }
     }
     if (args.has("comments") && !args.getAsJsonArray("comments").isEmpty()) {
-      Map<String, CommentInfo> published = null;
-      Map<String, Integer> lines = new HashMap<>();
+      Placer placer = new Placer(revision);
       review.comments = new HashMap<>();
       for (JsonElement item : args.getAsJsonArray("comments")) {
-        JsonObject from = item.getAsJsonObject();
         CommentInput comment = new CommentInput();
-        comment.path = from.get("path").getAsString();
-        comment.message = from.get("message").getAsString();
-        comment.line = from.has("line") ? from.get("line").getAsInt() : null;
-        comment.unresolved = from.has("unresolved") ? from.get("unresolved").getAsBoolean() : null;
-        if (from.has("in_reply_to")) {
-          comment.inReplyTo = from.get("in_reply_to").getAsString();
-          // A reply on another patch set than its parent loses the state of the thread, or is
-          // refused, depending on the Gerrit version.
-          if (published == null) {
-            published = new HashMap<>();
-            for (CommentInfo info : revision.commentsAsList()) {
-              published.put(info.id, info);
-            }
-          }
-          CommentInfo parent = published.get(comment.inReplyTo);
-          if (parent == null || !comment.path.equals(parent.path)) {
-            throw new BadRequestException(
-                "comment \""
-                    + comment.inReplyTo
-                    + "\" is not a comment on "
-                    + comment.path
-                    + " in this revision; pass the \"patch_set\" of that comment as \"revision\"");
-          }
-          // A reply sits where its parent does. Before 3.15 Gerrit does not see to it, and a
-          // reply to a comment on the old side of the diff would land on the new side.
-          comment.side = parent.side;
-          comment.parent = parent.parent;
-          comment.line = parent.line;
-          comment.range = parent.range;
-        } else if (comment.line != null && !comment.path.startsWith("/")) {
-          // Not for pseudo-files like /COMMIT_MSG: their lines are those of a generated text.
-          // Gerrit accepts any line number. A comment past the end of the file, or on a file
-          // the revision deletes, would be published where nobody can read it in context.
-          Integer last = lines.get(comment.path);
-          if (last == null) {
-            last = lines(revision, comment.path);
-            lines.put(comment.path, last);
-          }
-          if (comment.line > last) {
-            throw new BadRequestException(
-                last == 0
-                    ? comment.path
-                        + " has no text lines in this revision (deleted or binary); omit"
-                        + " \"line\" to comment on the file"
-                    : comment.path
-                        + " has "
-                        + last
-                        + " lines in this revision, not a line "
-                        + comment.line
-                        + "; use line numbers of the new side of the diff");
-          }
-        }
+        placer.place(comment, item.getAsJsonObject());
+        comment.unresolved = unresolved(item.getAsJsonObject());
         review.comments.computeIfAbsent(comment.path, path -> new ArrayList<>()).add(comment);
       }
     }
@@ -215,6 +133,118 @@ final class PostReviewComment implements Tool {
     JsonObject result = new JsonObject();
     result.add("labels", GSON.toJsonTree(revision.review(review).labels));
     return result;
+  }
+
+  static final String REVIEWED_REVISION_DESCRIPTION =
+      "Revision (patch set) that was reviewed: its number (\"2\", \"_number\" of the current"
+          + " revision in get_change_details) or its commit SHA-1. \"current\" is refused: a"
+          + " newer patch set may have been uploaded since the change was read.";
+
+  /**
+   * The revision a review or a draft is about. "current" is resolved at the time of the call, and
+   * may be a patch set uploaded after the one that was read: votes and comments would land on code
+   * the caller has not seen.
+   */
+  static RevisionApi reviewed(GerritApi gApi, JsonObject args) throws RestApiException {
+    if (args.get("revision").getAsString().equals("current")) {
+      throw new BadRequestException(
+          "\"revision\" must name the patch set that was reviewed (its number or commit SHA-1),"
+              + " not \"current\"");
+    }
+    return Lookup.revision(gApi, args);
+  }
+
+  /** The arguments of one comment, shared with post_draft_comment. */
+  static Schema commentFields(Schema schema) {
+    return schema
+        .string("path", GetFileDiff.FILE_PATH_DESCRIPTION)
+        .integer(
+            "line",
+            "Line of the file in this revision, as in the \"+\" side of get_file_diff."
+                + " Omit to comment on the whole file.",
+            1)
+        .string("message", "The comment.")
+        .bool(
+            "unresolved",
+            "true when the comment asks for something to be done, false when it only"
+                + " informs or settles the thread. Default: the state of the comment"
+                + " replied to, or false.")
+        .string(
+            "in_reply_to",
+            "The \"id\" of the comment this one replies to, from list_change_comments;"
+                + " use the same path as that comment; \"revision\" must be its"
+                + " \"patch_set\". The reply is placed where that comment is: \"line\""
+                + " is ignored.");
+  }
+
+  /** The state asked for a comment; null lets Gerrit take the state of the thread. */
+  static Boolean unresolved(JsonObject from) {
+    return from.has("unresolved") ? from.get("unresolved").getAsBoolean() : null;
+  }
+
+  /** Fills comments of one revision from their arguments, and refuses misplaced ones. */
+  static final class Placer {
+    private final RevisionApi revision;
+    private final Map<String, Integer> lines = new HashMap<>();
+    private Map<String, CommentInfo> published;
+
+    Placer(RevisionApi revision) {
+      this.revision = revision;
+    }
+
+    void place(Comment comment, JsonObject from) throws RestApiException {
+      comment.path = from.get("path").getAsString();
+      comment.message = from.get("message").getAsString();
+      comment.line = from.has("line") ? from.get("line").getAsInt() : null;
+      if (from.has("in_reply_to")) {
+        comment.inReplyTo = from.get("in_reply_to").getAsString();
+        // A reply on another patch set than its parent loses the state of the thread, or is
+        // refused, depending on the Gerrit version.
+        if (published == null) {
+          published = new HashMap<>();
+          for (CommentInfo info : revision.commentsAsList()) {
+            published.put(info.id, info);
+          }
+        }
+        CommentInfo parent = published.get(comment.inReplyTo);
+        if (parent == null || !comment.path.equals(parent.path)) {
+          throw new BadRequestException(
+              "comment \""
+                  + comment.inReplyTo
+                  + "\" is not a comment on "
+                  + comment.path
+                  + " in this revision; pass the \"patch_set\" of that comment as \"revision\"");
+        }
+        // A reply sits where its parent does. Before 3.15 Gerrit does not see to it, and a
+        // reply to a comment on the old side of the diff would land on the new side.
+        comment.side = parent.side;
+        comment.parent = parent.parent;
+        comment.line = parent.line;
+        comment.range = parent.range;
+      } else if (comment.line != null && !comment.path.startsWith("/")) {
+        // Not for pseudo-files like /COMMIT_MSG: their lines are those of a generated text.
+        // Gerrit accepts any line number. A comment past the end of the file, or on a file
+        // the revision deletes, would be published where nobody can read it in context.
+        Integer last = lines.get(comment.path);
+        if (last == null) {
+          last = lines(revision, comment.path);
+          lines.put(comment.path, last);
+        }
+        if (comment.line > last) {
+          throw new BadRequestException(
+              last == 0
+                  ? comment.path
+                      + " has no text lines in this revision (deleted or binary); omit"
+                      + " \"line\" to comment on the file"
+                  : comment.path
+                      + " has "
+                      + last
+                      + " lines in this revision, not a line "
+                      + comment.line
+                      + "; use line numbers of the new side of the diff");
+        }
+      }
+    }
   }
 
   /**

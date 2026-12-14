@@ -1,0 +1,64 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.common.ChangeInput;
+import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonObject;
+import com.google.inject.Inject;
+
+final class CreateChange implements Tool {
+  private final GerritApi gApi;
+
+  @Inject
+  CreateChange(GerritApi gApi) {
+    this.gApi = gApi;
+  }
+
+  @Override
+  public String name() {
+    return "create_change";
+  }
+
+  @Override
+  public String description() {
+    return "Creates a new, empty change on a branch of a project, owned by the caller: a commit"
+        + " without content yet, on the tip of the branch. Needs the right to upload changes for"
+        + " review on that branch. Gerrit notifies the people watching the project as for any"
+        + " new change, unless it is created as work in progress. Calling again creates another"
+        + " change. Returns the change as a ChangeInfo JSON entity: identify it afterwards as"
+        + " \"project~_number\".";
+  }
+
+  @Override
+  public boolean readOnly() {
+    return false;
+  }
+
+  @Override
+  public JsonObject inputSchema() {
+    return new Schema()
+        .string("project", "Name of the project (\"my/project\").")
+        .string("branch", "Name of the target branch (\"master\").")
+        .string("subject", "Commit message of the change; its first line is the subject.")
+        .string("topic", "Topic of the new change (\"my-feature\").")
+        .bool("work_in_progress", "true to create the change as work in progress. Default: false.")
+        .required("project", "branch", "subject")
+        .build();
+  }
+
+  @Override
+  public Object call(JsonObject args) throws RestApiException {
+    ChangeInput input =
+        new ChangeInput(
+            args.get("project").getAsString(),
+            args.get("branch").getAsString(),
+            args.get("subject").getAsString());
+    if (args.has("topic")) {
+      input.topic = Schema.label("topic", args.get("topic").getAsString());
+    }
+    if (args.has("work_in_progress")) {
+      input.workInProgress = args.get("work_in_progress").getAsBoolean();
+    }
+    return gApi.changes().createAsInfo(input);
+  }
+}

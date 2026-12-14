@@ -1,0 +1,53 @@
+package io.github.quentinbtd.gerrit.mcp;
+
+import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.DraftInput;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gson.JsonObject;
+import com.google.inject.Inject;
+
+final class PostDraftComment implements Tool {
+  private final GerritApi gApi;
+
+  @Inject
+  PostDraftComment(GerritApi gApi) {
+    this.gApi = gApi;
+  }
+
+  @Override
+  public String name() {
+    return "post_draft_comment";
+  }
+
+  @Override
+  public String description() {
+    return "Saves one comment on a file of one revision (patch set) of a change as a draft: only"
+        + " the caller sees it, and nobody is notified, until publish_drafts or the Gerrit UI"
+        + " publishes it. Calling again saves another draft. Returns the draft.";
+  }
+
+  @Override
+  public boolean readOnly() {
+    return false;
+  }
+
+  @Override
+  public JsonObject inputSchema() {
+    return PostReviewComment.commentFields(
+            new Schema()
+                .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
+                .string("revision", PostReviewComment.REVIEWED_REVISION_DESCRIPTION))
+        .required("change_id", "revision", "path", "message")
+        .build();
+  }
+
+  @Override
+  public Object call(JsonObject args) throws RestApiException {
+    RevisionApi revision = PostReviewComment.reviewed(gApi, args);
+    DraftInput draft = new DraftInput();
+    new PostReviewComment.Placer(revision).place(draft, args);
+    draft.unresolved = PostReviewComment.unresolved(args);
+    return revision.createDraft(draft).get();
+  }
+}

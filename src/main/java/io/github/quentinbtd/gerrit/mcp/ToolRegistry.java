@@ -32,12 +32,19 @@ final class ToolRegistry {
       GetFileContent getFileContent,
       ListChangeComments listChangeComments,
       GetRelatedChanges getRelatedChanges,
+      SuggestReviewers suggestReviewers,
+      ChangesSubmittedTogether changesSubmittedTogether,
+      ListDraftComments listDraftComments,
+      GetBugsFromCl getBugsFromCl,
       SetTopic setTopic,
       SetHashtags setHashtags,
       SetWorkInProgress setWorkInProgress,
       SetReadyForReview setReadyForReview,
       AddReviewer addReviewer,
-      PostReviewComment postReviewComment) {
+      PostReviewComment postReviewComment,
+      PostDraftComment postDraftComment,
+      PublishDrafts publishDrafts,
+      CreateChange createChange) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -49,12 +56,19 @@ final class ToolRegistry {
             getFileContent,
             listChangeComments,
             getRelatedChanges,
+            suggestReviewers,
+            changesSubmittedTogether,
+            listDraftComments,
+            getBugsFromCl,
             setTopic,
             setHashtags,
             setWorkInProgress,
             setReadyForReview,
             addReviewer,
-            postReviewComment)) {
+            postReviewComment,
+            postDraftComment,
+            publishDrafts,
+            createChange)) {
       if (tool.readOnly() || config.writeTools) {
         tools.put(tool.name(), tool);
       }

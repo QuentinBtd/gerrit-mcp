@@ -52,7 +52,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     "get_file_diff",
     "get_file_content",
     "list_change_comments",
-    "get_related_changes"
+    "get_related_changes",
+    "suggest_reviewers",
+    "changes_submitted_together",
+    "list_draft_comments",
+    "get_bugs_from_cl"
   };
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
@@ -63,7 +67,10 @@ public class McpIT extends LightweightPluginDaemonTest {
           "set_work_in_progress",
           "set_ready_for_review",
           "add_reviewer",
-          "post_review_comment");
+          "post_review_comment",
+          "post_draft_comment",
+          "publish_drafts",
+          "create_change");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -244,7 +251,11 @@ public class McpIT extends LightweightPluginDaemonTest {
             "get_file_diff",
             "get_file_content",
             "list_change_comments",
-            "get_related_changes")
+            "get_related_changes",
+            "suggest_reviewers",
+            "changes_submitted_together",
+            "list_draft_comments",
+            "get_bugs_from_cl")
         .inOrder();
   }
 
@@ -675,6 +686,181 @@ public class McpIT extends LightweightPluginDaemonTest {
         .containsExactly(
             Integer.toString(child.getChange().getId().get()), args.get("change_id").getAsString())
         .inOrder();
+  }
+
+  @Test
+  public void suggestReviewersFindsAccounts() throws Exception {
+    assertThat(
+            accountCreator
+                .create("suggestme", "suggestme@example.com", "Suggest Me", null)
+                .username())
+        .isEqualTo("suggestme");
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    args.addProperty("query", "suggestm");
+    JsonArray reviewers =
+        JsonParser.parseString(toolText(adminRestSession, "suggest_reviewers", args))
+            .getAsJsonObject()
+            .getAsJsonArray("reviewers");
+    assertThat(reviewers).hasSize(1);
+    assertThat(
+            reviewers.get(0).getAsJsonObject().getAsJsonObject("account").get("name").getAsString())
+        .isEqualTo("Suggest Me");
+  }
+
+  @Test
+  public void changesSubmittedTogetherListsTheChain() throws Exception {
+    JsonObject args = new JsonObject();
+    String parent = pushChange();
+    args.addProperty("change_id", parent);
+    assertThat(toolText(adminRestSession, "changes_submitted_together", args))
+        .isEqualTo("{\"changes\":[],\"non_visible_changes\":0}");
+
+    PushOneCommit.Result child =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Child", "child.txt", "child\n")
+            .to("refs/for/master");
+    child.assertOkStatus();
+    args.addProperty("change_id", Integer.toString(child.getChange().getId().get()));
+    List<String> numbers = new ArrayList<>();
+    for (JsonElement entry :
+        JsonParser.parseString(toolText(adminRestSession, "changes_submitted_together", args))
+            .getAsJsonObject()
+            .getAsJsonArray("changes")) {
+      numbers.add(entry.getAsJsonObject().get("_number").getAsString());
+    }
+    assertThat(numbers).containsExactly(Integer.toString(child.getChange().getId().get()), parent);
+  }
+
+  @Test
+  public void listDraftCommentsShowsOnlyTheCallersDrafts() throws Exception {
+    grantUseMcp();
+    String change = pushChange();
+    DraftInput draft = new DraftInput();
+    draft.path = "a.txt";
+    draft.line = 1;
+    draft.message = "Only for me";
+    gApi.changes().id(change).current().createDraft(draft);
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", change);
+    assertThat(toolText(adminRestSession, "list_draft_comments", args)).contains("Only for me");
+    assertThat(toolText(userRestSession, "list_draft_comments", args))
+        .isEqualTo("{\"comments\":[]}");
+  }
+
+  @Test
+  public void getBugsFromClReadsTheFooters() throws Exception {
+    PushOneCommit.Result pushed =
+        pushFactory
+            .create(
+                admin.newIdent(),
+                testRepo,
+                "Fix the thing\n\n"
+                    + "A bug: in prose is not a footer.\n\n"
+                    + "Bug: 123\n"
+                    + "Fixed: b/456, 789\n"
+                    + "bug: 123\n",
+                "bug.txt",
+                "x\n")
+            .to("refs/for/master");
+    pushed.assertOkStatus();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(pushed.getChange().getId().get()));
+    assertThat(toolText(adminRestSession, "get_bugs_from_cl", args))
+        .isEqualTo("{\"bugs\":[\"123\",\"b/456\",\"789\"]}");
+    args.addProperty("change_id", pushChange());
+    assertThat(toolText(adminRestSession, "get_bugs_from_cl", args)).isEqualTo("{\"bugs\":[]}");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void postDraftCommentSavesAPrivateDraft() throws Exception {
+    String number = pushChange();
+    String change = project.get() + "~" + number;
+    JsonObject args =
+        JsonParser.parseString("{\"path\":\"a.txt\",\"line\":2,\"message\":\"Draft me\"}")
+            .getAsJsonObject();
+    args.addProperty("change_id", change);
+    for (String revision : new String[] {"current", "1"}) {
+      args.addProperty("revision", revision);
+      args.addProperty("line", 3);
+      // Like a review: the patch set that was read, and a line the file has.
+      JsonObject refused = toolResult(adminRestSession, "post_draft_comment", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+    }
+    args.addProperty("line", 2);
+    assertThat(toolText(adminRestSession, "post_draft_comment", args)).contains("Draft me");
+
+    List<CommentInfo> drafts = gApi.changes().id(number).current().draftsAsList();
+    assertThat(drafts.stream().map(c -> c.message).toList()).containsExactly("Draft me");
+    assertThat(drafts.get(0).line).isEqualTo(2);
+    assertThat(gApi.changes().id(number).commentsRequest().getAsList()).isEmpty();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void publishDraftsPublishesTheDraftsOfTheRevision() throws Exception {
+    String number = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", project.get() + "~" + number);
+    args.addProperty("revision", "1");
+    JsonObject nothing = toolResult(adminRestSession, "publish_drafts", args);
+    assertThat(nothing.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(nothing)).startsWith("Bad request: ");
+
+    DraftInput draft = new DraftInput();
+    draft.path = "a.txt";
+    draft.line = 1;
+    draft.message = "Now public";
+    gApi.changes().id(number).current().createDraft(draft);
+    args.addProperty("revision", "current");
+    assertThat(toolResult(adminRestSession, "publish_drafts", args).get("isError").getAsBoolean())
+        .isTrue();
+    args.addProperty("revision", "1");
+    assertThat(toolText(adminRestSession, "publish_drafts", args)).isEqualTo("{\"published\":1}");
+    assertThat(
+            gApi.changes().id(number).commentsRequest().getAsList().stream()
+                .map(c -> c.message)
+                .toList())
+        .containsExactly("Now public");
+    assertThat(gApi.changes().id(number).current().draftsAsList()).isEmpty();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void createChangeCreatesAnEmptyChangeAsTheCaller() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("project", project.get());
+    args.addProperty("branch", "master");
+    args.addProperty("subject", "Created by an agent");
+    JsonObject created =
+        JsonParser.parseString(toolText(adminRestSession, "create_change", args)).getAsJsonObject();
+    ChangeInfo info = gApi.changes().id(project.get(), created.get("_number").getAsInt()).get();
+    assertThat(info.subject).isEqualTo("Created by an agent");
+    assertThat(info.owner._accountId).isEqualTo(admin.id().get());
+    assertThat(info.workInProgress).isNull();
+
+    // Not without the right to upload changes for review.
+    grantUseMcp();
+    projectOperations
+        .project(project)
+        .forUpdate()
+        .add(block(Permission.PUSH).ref("refs/for/*").group(REGISTERED_USERS))
+        .update();
+    args.addProperty("subject", "Not allowed");
+    JsonObject denied = toolResult(userRestSession, "create_change", args);
+    assertThat(denied.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(denied)).startsWith("Permission denied: ");
+    assertThat(gApi.changes().query("message:\"Not allowed\"").get()).isEmpty();
+
+    args.addProperty("project", "no-such-project");
+    assertThat(toolResult(adminRestSession, "create_change", args).get("isError").getAsBoolean())
+        .isTrue();
+    args.addProperty("project", project.get());
+    args.addProperty("branch", "no-such-branch");
+    assertThat(toolResult(adminRestSession, "create_change", args).get("isError").getAsBoolean())
+        .isTrue();
   }
 
   @Test
