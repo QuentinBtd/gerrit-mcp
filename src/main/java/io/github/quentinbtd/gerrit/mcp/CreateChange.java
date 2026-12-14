@@ -32,7 +32,7 @@ final class CreateChange implements Tool {
     return "Creates a new, empty change on a branch of a project, owned by the caller: a commit"
         + " without content yet, on the tip of the branch. Needs the right to upload changes for"
         + " review on that branch. Gerrit notifies the people watching the project as for any"
-        + " new change, unless it is created as work in progress. Calling again creates another"
+        + " new change, unless \"work_in_progress\" is true. Calling again creates another"
         + " change. Returns the change as a ChangeInfo JSON entity: identify it afterwards as"
         + " \"project~_number\".";
   }
