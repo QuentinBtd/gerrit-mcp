@@ -63,19 +63,26 @@ async function relay(line) {
     });
     const text = await res.text();
     if (id === undefined || id === null) return;
-    if (!(res.headers.get("content-type") || "").startsWith("application/json")) {
-      throw new Error(
-        `Gerrit answered HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
-      );
-    }
-    const reply = JSON.parse(text);
+    const type = (res.headers.get("content-type") || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const reply = type === "application/json" ? JSON.parse(text) : null;
+    const error = reply && reply.error;
     // A proxy may answer JSON of its own, and Gerrit answers unreadable requests without
     // an id: only the JSON-RPC reply to this request may reach stdout.
-    if (
-      reply.jsonrpc !== "2.0" ||
-      reply.id !== id ||
-      "result" in reply === "error" in reply
-    ) {
+    const valid =
+      reply !== null &&
+      typeof reply === "object" &&
+      reply.jsonrpc === "2.0" &&
+      reply.id === id &&
+      ("result" in reply
+        ? !("error" in reply)
+        : error !== null &&
+          typeof error === "object" &&
+          Number.isInteger(error.code) &&
+          typeof error.message === "string");
+    if (!valid) {
       throw new Error(
         `Gerrit answered HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
       );

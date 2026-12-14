@@ -120,8 +120,8 @@ Claude Desktop: sign in to Gerrit, download `https://review.example.org/plugins/
 open the file (or **Settings → Extensions → Install Extension**). This bundle is named after
 the server and already knows its URL, so bundles of several Gerrit servers install side by
 side; Claude Desktop only asks for your username and your HTTP password, and keeps the
-password in the operating system's keychain. The name comes from the host alone: for
-two servers on one host, or to choose the name yourself, add `?name=prod` (lowercase letters,
+password in the operating system's keychain. The name is a short form of the host: when
+two servers get the same one, or to choose it yourself, add `?name=prod` (lowercase letters,
 digits and hyphens). The URL must use `https`. The bundle is a small local
 relay to the endpoint above and holds no credential.
 

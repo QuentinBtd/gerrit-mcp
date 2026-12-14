@@ -59,7 +59,7 @@ test("relays requests with the user's credentials and the negotiated version", a
       res.writeHead(202).end();
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/json;charset=utf-8" });
+    res.writeHead(200, { "Content-Type": "Application/JSON; charset=utf-8" });
     res.end(
       JSON.stringify({
         jsonrpc: "2.0",
@@ -136,6 +136,24 @@ test("turns JSON that is not a JSON-RPC reply into a JSON-RPC error", async () =
     );
     assert.strictEqual(reply.id, 7);
     assert.match(reply.error.message, /^Gerrit answered HTTP 429/);
+  } finally {
+    server.close();
+  }
+});
+
+test("turns a malformed JSON-RPC error into a well-formed one", async () => {
+  const { server, url } = await serve((req, body, res) => {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: "denied" }));
+  });
+  try {
+    const [reply] = await run(
+      url,
+      [{ jsonrpc: "2.0", id: 7, method: "tools/list" }],
+      1,
+    );
+    assert.strictEqual(reply.error.code, -32000);
+    assert.match(reply.error.message, /^Gerrit answered HTTP 401/);
   } finally {
     server.close();
   }
