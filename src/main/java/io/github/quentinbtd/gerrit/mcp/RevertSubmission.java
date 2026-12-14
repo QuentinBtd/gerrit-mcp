@@ -4,6 +4,8 @@ import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevertInput;
 import com.google.gerrit.extensions.client.ChangeStatus;
+import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.common.RevertSubmissionInfo;
 import com.google.gerrit.extensions.restapi.AuthException;
 import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -62,11 +64,13 @@ final class RevertSubmission implements Tool {
       input.message = args.get("message").getAsString();
     }
     ChangeApi change = Lookup.change(gApi, args);
-    if (change.info().status != ChangeStatus.MERGED) {
+    ChangeInfo info = change.info();
+    if (info.status != ChangeStatus.MERGED) {
       throw new ResourceConflictException("only a merged change can be reverted");
     }
+    RevertSubmissionInfo reverts;
     try {
-      return change.revertSubmission(input);
+      reverts = change.revertSubmission(input);
     } catch (AuthException e) {
       // Gerrit's message names the branch of a change of the submission the caller may not see.
       throw new AuthException("not permitted to revert one or more changes of the submission", e);
@@ -75,5 +79,16 @@ final class RevertSubmission implements Tool {
       throw new ResourceConflictException(
           "one or more changes of the submission cannot be reverted as they are", e);
     }
+    // Gerrit reverts what its index lists for the submission: right after a submit that can
+    // be nothing, and it still answers with a success.
+    if (reverts.revertChanges.stream()
+        .noneMatch(revert -> Integer.valueOf(info._number).equals(revert.revertOf))) {
+      throw new ResourceConflictException(
+          "Gerrit did not revert this change (reverts created: "
+              + reverts.revertChanges.size()
+              + "); look for them with query_changes and \"revertof:<number>\", then try"
+              + " again later");
+    }
+    return reverts;
   }
 }
