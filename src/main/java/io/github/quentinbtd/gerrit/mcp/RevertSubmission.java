@@ -82,7 +82,9 @@ final class RevertSubmission implements Tool {
     // Gerrit reverts what its index lists for the submission: right after a submit that can
     // be nothing, and it still answers with a success.
     if (reverts.revertChanges.stream()
-        .noneMatch(revert -> Integer.valueOf(info._number).equals(revert.revertOf))) {
+        .noneMatch(revert ->
+            Integer.valueOf(info._number).equals(revert.revertOf)
+                && info.project.equals(revert.project))) {
       throw new ResourceConflictException(
           "Gerrit did not revert this change (reverts created: "
               + reverts.revertChanges.size()

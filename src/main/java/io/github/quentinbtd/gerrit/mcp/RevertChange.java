@@ -62,7 +62,9 @@ final class RevertChange implements Tool {
     ChangeInfo revert = change.revert(input).info();
     // Gerrit finds the change it has just created by its number alone, which can name another
     // one on servers with imported changes.
-    if (!Integer.valueOf(change.info()._number).equals(revert.revertOf)) {
+    ChangeInfo original = change.info();
+    if (!Integer.valueOf(original._number).equals(revert.revertOf)
+        || !original.project.equals(revert.project)) {
       throw new ResourceConflictException(
           "the revert was created, but Gerrit returned another change: find it with"
               + " query_changes and \"revertof:<number>\"");
