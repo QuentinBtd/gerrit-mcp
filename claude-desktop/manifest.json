@@ -27,6 +27,7 @@
       }
     }
   },
+  "tools_generated": true,
   "user_config": {
     "gerrit_url": {
       "type": "string",

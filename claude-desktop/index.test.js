@@ -87,6 +87,10 @@ test("relays requests with the user's credentials and the negotiated version", a
         "Basic " + Buffer.from("jdoe:fake-password").toString("base64"),
       );
       assert.strictEqual(request.headers["content-type"], "application/json");
+      assert.strictEqual(
+        request.headers.accept,
+        "application/json, text/event-stream",
+      );
     }
     assert.strictEqual(seen[0].headers["mcp-protocol-version"], undefined);
     assert.strictEqual(seen[2].headers["mcp-protocol-version"], "2025-06-18");
@@ -111,6 +115,24 @@ test("turns an HTTP refusal into a JSON-RPC error", async () => {
       reply.error.message,
       "Gerrit answered HTTP 401: Authentication required",
     );
+  } finally {
+    server.close();
+  }
+});
+
+test("turns JSON that is not a JSON-RPC reply into a JSON-RPC error", async () => {
+  const { server, url } = await serve((req, body, res) => {
+    res.writeHead(429, { "Content-Type": "application/json" });
+    res.end('{"message":"rate limited"}');
+  });
+  try {
+    const [reply] = await run(
+      url,
+      [{ jsonrpc: "2.0", id: 7, method: "tools/list" }],
+      1,
+    );
+    assert.strictEqual(reply.id, 7);
+    assert.match(reply.error.message, /^Gerrit answered HTTP 429/);
   } finally {
     server.close();
   }

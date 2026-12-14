@@ -39,7 +39,7 @@ try {
 
 const headers = {
   "Content-Type": "application/json",
-  Accept: "application/json",
+  Accept: "application/json, text/event-stream",
   Authorization:
     "Basic " +
     Buffer.from(
@@ -68,10 +68,17 @@ async function relay(line) {
       );
     }
     const reply = JSON.parse(text);
+    // A proxy may answer JSON of its own: only a JSON-RPC reply may reach stdout.
+    if (reply.jsonrpc !== "2.0" || !("result" in reply || "error" in reply)) {
+      throw new Error(
+        `Gerrit answered HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
+      );
+    }
     if (message.method === "initialize" && reply.result) {
       headers["MCP-Protocol-Version"] = reply.result.protocolVersion;
     }
-    process.stdout.write(JSON.stringify(reply) + "\n");
+    // The text itself, not a copy: a JavaScript number would round a 64-bit id.
+    process.stdout.write(text.replace(/[\r\n]+/g, " ").trim() + "\n");
   } catch (e) {
     const reason = e.cause ? `${e.message}: ${e.cause.message}` : e.message;
     if (id === undefined || id === null) {
