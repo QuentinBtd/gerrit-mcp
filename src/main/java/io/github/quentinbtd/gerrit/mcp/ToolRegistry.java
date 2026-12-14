@@ -36,6 +36,10 @@ final class ToolRegistry {
       ChangesSubmittedTogether changesSubmittedTogether,
       ListDraftComments listDraftComments,
       GetBugsFromCl getBugsFromCl,
+      GetMostRecentCl getMostRecentCl,
+      QueryChangesByDateAndFilters queryChangesByDateAndFilters,
+      GetRevisionCommit getRevisionCommit,
+      GetGitParentChanges getGitParentChanges,
       SetTopic setTopic,
       SetHashtags setHashtags,
       SetWorkInProgress setWorkInProgress,
@@ -44,7 +48,12 @@ final class ToolRegistry {
       PostReviewComment postReviewComment,
       PostDraftComment postDraftComment,
       PublishDrafts publishDrafts,
-      CreateChange createChange) {
+      CreateChange createChange,
+      AbandonChange abandonChange,
+      RevertChange revertChange,
+      RevertSubmission revertSubmission,
+      DeleteDraftComment deleteDraftComment,
+      DeleteDraftComments deleteDraftComments) {
     this.config = config;
     for (Tool tool :
         List.of(
@@ -60,6 +69,10 @@ final class ToolRegistry {
             changesSubmittedTogether,
             listDraftComments,
             getBugsFromCl,
+            getMostRecentCl,
+            queryChangesByDateAndFilters,
+            getRevisionCommit,
+            getGitParentChanges,
             setTopic,
             setHashtags,
             setWorkInProgress,
@@ -68,7 +81,12 @@ final class ToolRegistry {
             postReviewComment,
             postDraftComment,
             publishDrafts,
-            createChange)) {
+            createChange,
+            abandonChange,
+            revertChange,
+            revertSubmission,
+            deleteDraftComment,
+            deleteDraftComments)) {
       if (tool.readOnly() || config.writeTools) {
         tools.put(tool.name(), tool);
       }

@@ -62,17 +62,7 @@ final class CreateChange implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
-    // Gerrit looks a given Change-Id up among all changes, hidden ones included, and its
-    // answer would tell whether one has it.
-    // Anywhere in the text: Gerrit and JGit trim more than one would think before reading it.
-    if (args.get("subject").getAsString().toLowerCase(Locale.ROOT).contains("change-id:")) {
-      throw new BadRequestException(
-          "leave the Change-Id footer out of \"subject\": Gerrit generates it");
-    }
-    if (COMMENT_LINE.matcher(args.get("subject").getAsString()).find()) {
-      throw new BadRequestException(
-          "a line of \"subject\" starts with \"#\": Gerrit would drop it as a comment");
-    }
+    checkMessage("subject", args.get("subject").getAsString());
     String project = args.get("project").getAsString();
     try {
       // As Lookup.change: Gerrit's own messages tell a hidden project from a missing one.
@@ -95,5 +85,20 @@ final class CreateChange implements Tool {
       }
     }
     return gApi.changes().createAsInfo(input);
+  }
+
+  /** Refuses a commit message Gerrit would not take as it is written. */
+  static void checkMessage(String name, String message) throws BadRequestException {
+    // Gerrit looks a given Change-Id up among all changes, hidden ones included, and its
+    // answer would tell whether one has it. Anywhere in the text: Gerrit and JGit trim more
+    // than one would think before reading it.
+    if (message.toLowerCase(Locale.ROOT).contains("change-id:")) {
+      throw new BadRequestException(
+          "leave the Change-Id footer out of \"" + name + "\": Gerrit generates it");
+    }
+    if (COMMENT_LINE.matcher(message).find()) {
+      throw new BadRequestException(
+          "a line of \"" + name + "\" starts with \"#\": Gerrit would drop it as a comment");
+    }
   }
 }

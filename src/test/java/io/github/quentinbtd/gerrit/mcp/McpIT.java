@@ -7,6 +7,7 @@ import static com.google.gerrit.acceptance.testsuite.project.TestProjectUpdate.b
 import static com.google.gerrit.server.group.SystemGroupBackend.REGISTERED_USERS;
 
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Iterables;
 import com.google.gerrit.acceptance.LightweightPluginDaemonTest;
 import com.google.gerrit.acceptance.PushOneCommit;
 import com.google.gerrit.acceptance.RestResponse;
@@ -21,6 +22,7 @@ import com.google.gerrit.extensions.api.changes.DraftInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
+import com.google.gerrit.extensions.client.ChangeStatus;
 import com.google.gerrit.extensions.client.ProjectState;
 import com.google.gerrit.extensions.client.ProjectWatchInfo;
 import com.google.gerrit.extensions.client.Side;
@@ -57,7 +59,9 @@ public class McpIT extends LightweightPluginDaemonTest {
     "suggest_reviewers",
     "changes_submitted_together",
     "list_draft_comments",
-    "get_bugs_from_cl"
+    "get_bugs_from_cl",
+    "get_revision_commit",
+    "get_git_parent_changes"
   };
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
@@ -71,7 +75,12 @@ public class McpIT extends LightweightPluginDaemonTest {
           "post_review_comment",
           "post_draft_comment",
           "publish_drafts",
-          "create_change");
+          "create_change",
+          "abandon_change",
+          "revert_change",
+          "revert_submission",
+          "delete_draft_comment",
+          "delete_draft_comments");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
@@ -256,7 +265,11 @@ public class McpIT extends LightweightPluginDaemonTest {
             "suggest_reviewers",
             "changes_submitted_together",
             "list_draft_comments",
-            "get_bugs_from_cl")
+            "get_bugs_from_cl",
+            "get_most_recent_cl",
+            "query_changes_by_date_and_filters",
+            "get_revision_commit",
+            "get_git_parent_changes")
         .inOrder();
   }
 
@@ -924,6 +937,182 @@ public class McpIT extends LightweightPluginDaemonTest {
     args.addProperty("branch", "no-such-branch");
     assertThat(toolResult(adminRestSession, "create_change", args).get("isError").getAsBoolean())
         .isTrue();
+  }
+
+  @Test
+  public void getMostRecentClReturnsTheLastChangeOfAUser() throws Exception {
+    gApi.changes().create(new ChangeInput(project.get(), "master", "Older subject"));
+    gApi.changes().create(new ChangeInput(project.get(), "master", "Newer subject"));
+    JsonObject args = new JsonObject();
+    args.addProperty("user", admin.username());
+    String recent = toolText(adminRestSession, "get_most_recent_cl", args);
+    assertThat(recent).contains("Newer subject");
+    assertThat(recent).doesNotContain("Older subject");
+    args.addProperty("user", user.username());
+    assertThat(toolText(adminRestSession, "get_most_recent_cl", args))
+        .isEqualTo("{\"changes\":[]}");
+    args.addProperty("user", "self\" OR is:open OR owner:\"x");
+    assertThat(text(toolResult(adminRestSession, "get_most_recent_cl", args)))
+        .startsWith("Bad request: ");
+  }
+
+  @Test
+  public void queryChangesByDateAndFiltersBuildsTheQuery() throws Exception {
+    gApi.changes().create(new ChangeInput(project.get(), "master", "Dated subject"));
+    JsonObject args = new JsonObject();
+    args.addProperty("start_date", "2000-01-01");
+    args.addProperty("end_date", "2100-01-01");
+    // Merged changes by default.
+    assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
+        .isEqualTo("{\"changes\":[]}");
+    args.addProperty("status", "open");
+    args.addProperty("project", project.get());
+    args.addProperty("message_substring", "Dated");
+    assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
+        .contains("Dated subject");
+    args.addProperty("message_substring", "Absent");
+    assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
+        .isEqualTo("{\"changes\":[]}");
+    args.addProperty("end_date", "2000-01-02");
+    args.addProperty("message_substring", "Dated");
+    assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
+        .isEqualTo("{\"changes\":[]}");
+    for (String[] bad :
+        new String[][] {
+          {"start_date", "yesterday"},
+          {"status", "open OR is:private"},
+          {"project", "p\" OR is:open OR project:\"q"}
+        }) {
+      JsonObject wrong = args.deepCopy();
+      wrong.addProperty(bad[0], bad[1]);
+      assertThat(text(toolResult(adminRestSession, "query_changes_by_date_and_filters", wrong)))
+          .startsWith("Bad request: ");
+    }
+  }
+
+  @Test
+  public void getRevisionCommitIsTheCommitOfTheRevision() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", pushChange());
+    String commit = toolText(adminRestSession, "get_revision_commit", args);
+    assertThat(commit).isEqualTo(toolText(adminRestSession, "get_commit_message", args));
+    assertThat(commit).contains("\"parents\"");
+  }
+
+  @Test
+  public void getGitParentChangesReturnsTheDirectParents() throws Exception {
+    String grandparent = pushChange();
+    PushOneCommit.Result parent =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Parent", "p.txt", "p\n")
+            .to("refs/for/master");
+    parent.assertOkStatus();
+    PushOneCommit.Result child =
+        pushFactory
+            .create(admin.newIdent(), testRepo, "Child", "c2.txt", "c\n")
+            .to("refs/for/master");
+    child.assertOkStatus();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", Integer.toString(child.getChange().getId().get()));
+    JsonArray parents =
+        JsonParser.parseString(toolText(adminRestSession, "get_git_parent_changes", args))
+            .getAsJsonObject()
+            .getAsJsonArray("changes");
+    assertThat(parents).hasSize(1);
+    assertThat(parents.get(0).getAsJsonObject().get("_number").getAsInt())
+        .isEqualTo(parent.getChange().getId().get());
+    args.addProperty("change_id", grandparent);
+    assertThat(toolText(adminRestSession, "get_git_parent_changes", args))
+        .isEqualTo("{\"changes\":[]}");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void abandonChangeAbandonsAsTheCaller() throws Exception {
+    grantUseMcp();
+    String number = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", project.get() + "~" + number);
+    args.addProperty("message", "No longer needed");
+    // Not the owner, not an administrator.
+    assertThat(text(toolResult(userRestSession, "abandon_change", args)))
+        .startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(number).get().status).isEqualTo(ChangeStatus.NEW);
+
+    assertThat(toolText(adminRestSession, "abandon_change", args))
+        .isEqualTo("{\"status\":\"ABANDONED\"}");
+    ChangeInfo info = gApi.changes().id(number).get();
+    assertThat(info.status).isEqualTo(ChangeStatus.ABANDONED);
+    assertThat(Iterables.getLast(info.messages).message).contains("No longer needed");
+    assertThat(text(toolResult(adminRestSession, "abandon_change", args))).startsWith("Conflict: ");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void revertToolsCreateRevertsOfMergedChanges() throws Exception {
+    String number = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", project.get() + "~" + number);
+    // Only a merged change can be reverted.
+    for (String tool : new String[] {"revert_change", "revert_submission"}) {
+      assertThat(toolResult(adminRestSession, tool, args).get("isError").getAsBoolean()).isTrue();
+    }
+    gApi.changes().id(number).current().review(ReviewInput.approve());
+    gApi.changes().id(number).current().submit();
+
+    args.addProperty(
+        "message", "Revert it\n\nChange-Id: I8473b95934b5732ac55d26311a706c9c2bde9940");
+    for (String tool : new String[] {"revert_change", "revert_submission"}) {
+      assertThat(text(toolResult(adminRestSession, tool, args))).startsWith("Bad request: ");
+    }
+    args.addProperty("message", "Revert it\n\nIt broke the build.");
+    JsonObject revert =
+        JsonParser.parseString(toolText(adminRestSession, "revert_change", args)).getAsJsonObject();
+    ChangeInfo created = gApi.changes().id(project.get(), revert.get("_number").getAsInt()).get();
+    assertThat(created.subject).isEqualTo("Revert it");
+    assertThat(created.revertOf).isEqualTo(Integer.parseInt(number));
+    assertThat(created.status).isEqualTo(ChangeStatus.NEW);
+
+    args.remove("message");
+    JsonArray reverts =
+        JsonParser.parseString(toolText(adminRestSession, "revert_submission", args))
+            .getAsJsonObject()
+            .getAsJsonArray("revert_changes");
+    assertThat(reverts).hasSize(1);
+    assertThat(gApi.changes().query("revertof:" + number).get()).hasSize(2);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void draftDeletionToolsDeleteOnlyTheCallersDrafts() throws Exception {
+    grantUseMcp();
+    String number = pushChange();
+    List<String> ids = new ArrayList<>();
+    for (String message : new String[] {"First draft", "Second draft", "Third draft"}) {
+      DraftInput draft = new DraftInput();
+      draft.path = "a.txt";
+      draft.message = message;
+      ids.add(gApi.changes().id(number).current().createDraft(draft).get().id);
+    }
+    JsonObject all = new JsonObject();
+    all.addProperty("change_id", project.get() + "~" + number);
+    JsonObject args = all.deepCopy();
+    args.addProperty("draft_id", ids.get(0));
+    // Another user has no such draft, and none at all.
+    assertThat(text(toolResult(userRestSession, "delete_draft_comment", args)))
+        .startsWith("Not found: ");
+    assertThat(toolText(userRestSession, "delete_draft_comments", all))
+        .isEqualTo("{\"deleted\":0,\"failed\":[]}");
+    assertThat(gApi.changes().id(number).draftsAsList()).hasSize(3);
+
+    toolText(adminRestSession, "delete_draft_comment", args);
+    assertThat(gApi.changes().id(number).draftsAsList().stream().map(c -> c.message).toList())
+        .containsExactly("Second draft", "Third draft");
+    assertThat(text(toolResult(adminRestSession, "delete_draft_comment", args)))
+        .startsWith("Not found: ");
+    assertThat(toolText(adminRestSession, "delete_draft_comments", all))
+        .isEqualTo("{\"deleted\":2,\"failed\":[]}");
+    assertThat(gApi.changes().id(number).draftsAsList()).isEmpty();
   }
 
   @Test

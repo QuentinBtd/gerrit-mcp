@@ -37,6 +37,10 @@ dependency, Apache-2.0.
 | `changes_submitted_together` | Changes that would be submitted together with a change. |
 | `list_draft_comments` | The caller's own unpublished draft comments on a change. |
 | `get_bugs_from_cl` | Bug identifiers from the footers of the commit message (`Bug:`, `Fixed:`…). |
+| `get_most_recent_cl` | The change of a user that was updated last. |
+| `query_changes_by_date_and_filters` | Changes updated in a range of dates, by project, message and status. |
+| `get_revision_commit` | Commit of a revision: SHA-1, parents, author, message. |
+| `get_git_parent_changes` | Changes that are the direct git parents of a change. |
 
 Write tools are offered only when the administrator sets `plugin.mcp.writeTools = true` and
 restarts Gerrit. They act as the calling user, within that user's Gerrit permissions, and
@@ -55,9 +59,14 @@ is about
 | `post_draft_comment` | Save one comment on a file as a private draft. |
 | `publish_drafts` | Publish the caller's draft comments on a revision. |
 | `create_change` | Create a new, empty change on a branch. |
+| `abandon_change` | Abandon an open change. |
+| `revert_change` | Create a change that reverts a merged change. |
+| `revert_submission` | Create changes that revert a merged change and those submitted with it. |
+| `delete_draft_comment` | Delete one of the caller's draft comments. |
+| `delete_draft_comments` | Delete all the caller's draft comments on a change. |
 
-Submit, abandon, revert, deletions (of a topic, a reviewer, a comment) and administration are
-out of scope. Every tool carries the MCP `readOnlyHint` annotation, so clients can ask for
+Submit, restore, deletions (of a topic, a reviewer, a published comment) and administration
+are out of scope. Every tool carries the MCP `readOnlyHint` annotation, so clients can ask for
 confirmation before a write.
 
 ## Install
@@ -144,7 +153,7 @@ http_headers = { Authorization = "Basic <base64 user:http-password>" }
 - Tool results contain text written by other users (commit messages, comments). Agents must
   treat it as data, not instructions.
 - **Write tools are off by default.** Once enabled, an agent can vote, comment, add
-  reviewers and create changes in the user's name, wherever that user may: text planted in a change could talk
+  reviewers, create, abandon and revert changes in the user's name, wherever that user may: text planted in a change could talk
   an agent into it. Enable them knowingly and keep confirmation prompts on in the agent.
 - Use HTTPS: Basic credentials are only encoded, not encrypted.
 

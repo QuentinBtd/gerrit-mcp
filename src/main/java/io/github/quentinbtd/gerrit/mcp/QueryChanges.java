@@ -3,6 +3,7 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -69,5 +70,16 @@ final class QueryChanges implements Tool {
     boolean more =
         !changes.isEmpty() && Boolean.TRUE.equals(changes.get(changes.size() - 1)._moreChanges);
     return Paging.page(config, "changes", changes, start, more);
+  }
+
+  /**
+   * A value for a search operator, quoted. A quote in it would end the quoting and let the value
+   * add operators of its own to the query.
+   */
+  static String quoted(String name, String value) throws BadRequestException {
+    if (value.contains("\"")) {
+      throw new BadRequestException("\"" + name + "\" must not contain a double quote");
+    }
+    return "\"" + value + "\"";
   }
 }
