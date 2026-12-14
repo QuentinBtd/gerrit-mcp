@@ -107,6 +107,7 @@ public class McpIT extends LightweightPluginDaemonTest {
     RestResponse response = userRestSession.get("/plugins/mcp/bundle");
     response.assertOK();
     assertThat(response.getHeader("Content-Type")).isEqualTo("application/zip");
+    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     assertThat(response.getHeader("Content-Disposition"))
         .isEqualTo("attachment; filename=\"gerrit-mcp-localhost.mcpb\"");
     assertThat(

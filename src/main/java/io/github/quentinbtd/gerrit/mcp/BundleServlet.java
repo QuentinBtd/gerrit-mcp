@@ -47,6 +47,8 @@ final class BundleServlet extends HttpServlet {
 
   @Override
   protected void doGet(HttpServletRequest req, HttpServletResponse res) throws IOException {
+    // Only for signed-in users, and it changes with the plugin: no proxy may keep a copy.
+    res.setHeader("Cache-Control", "no-store");
     if (!config.enabled) {
       plain(res, HttpServletResponse.SC_NOT_FOUND, "The MCP endpoint is disabled");
       return;
