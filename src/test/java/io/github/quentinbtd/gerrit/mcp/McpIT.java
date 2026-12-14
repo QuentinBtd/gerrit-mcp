@@ -875,6 +875,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     args.addProperty("subject", "\u0001change-id: I8473b95934b5732ac55d26311a706c9c2bde9940");
     assertThat(text(toolResult(adminRestSession, "create_change", args)))
         .startsWith("Bad request: ");
+    // Gerrit drops such a line as a comment, and the change would get another subject.
+    args.addProperty("subject", "#123 Fix it\n\nBody");
+    assertThat(text(toolResult(adminRestSession, "create_change", args)))
+        .startsWith("Bad request: ");
     args.addProperty("subject", "Created by an agent");
 
     // Not without the right to upload changes for review.
@@ -890,9 +894,19 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(denied)).startsWith("Permission denied: ");
     assertThat(gApi.changes().query("message:\"Not allowed\"").get()).isEmpty();
 
-    args.addProperty("project", "no-such-project");
-    assertThat(toolResult(adminRestSession, "create_change", args).get("isError").getAsBoolean())
-        .isTrue();
+    // A project the caller cannot see answers as one that does not exist.
+    Project.NameKey hidden = projectOperations.newProject().create();
+    ConfigInput state = new ConfigInput();
+    state.state = ProjectState.HIDDEN;
+    gApi.projects().name(hidden.get()).config(state);
+    List<String> answers = new ArrayList<>();
+    for (String name : new String[] {"no-such-project", hidden.get()}) {
+      args.addProperty("project", name);
+      JsonObject missing = toolResult(userRestSession, "create_change", args);
+      assertThat(missing.get("isError").getAsBoolean()).isTrue();
+      answers.add(text(missing).replace(name, "X"));
+    }
+    assertThat(answers).containsExactly("Not found: no visible project \"X\"", answers.get(0));
     args.addProperty("project", project.get());
     args.addProperty("branch", "no-such-branch");
     assertThat(toolResult(adminRestSession, "create_change", args).get("isError").getAsBoolean())

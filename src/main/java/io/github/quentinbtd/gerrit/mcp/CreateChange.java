@@ -3,6 +3,7 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -63,11 +64,21 @@ final class CreateChange implements Tool {
       throw new BadRequestException(
           "leave the Change-Id footer out of \"subject\": Gerrit generates it");
     }
+    if (args.get("subject").getAsString().lines().anyMatch(line -> line.startsWith("#"))) {
+      throw new BadRequestException(
+          "a line of \"subject\" starts with \"#\": Gerrit would drop it as a comment");
+    }
+    String project = args.get("project").getAsString();
+    try {
+      // As Lookup.change: Gerrit's own messages tell a hidden project from a missing one.
+      project = gApi.projects().name(project).get().name;
+    } catch (RestApiException e) {
+      throw new ResourceNotFoundException(
+          "no visible project \"" + args.get("project").getAsString() + "\"");
+    }
     ChangeInput input =
         new ChangeInput(
-            args.get("project").getAsString(),
-            args.get("branch").getAsString(),
-            args.get("subject").getAsString());
+            project, args.get("branch").getAsString(), args.get("subject").getAsString());
     if (args.has("topic")) {
       input.topic = Schema.label("topic", args.get("topic").getAsString());
     }

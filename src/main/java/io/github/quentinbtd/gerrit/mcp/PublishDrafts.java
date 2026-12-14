@@ -61,8 +61,8 @@ final class PublishDrafts implements Tool {
       // project that has the same number: they sit on another commit.
       if (draft.commitId != null && !draft.commitId.equals(expectedCommit(commit, draft))) {
         throw new ResourceConflictException(
-            "some of your drafts on this change number belong to another change; publish them"
-                + " in Gerrit");
+            "some of your drafts on this change number may belong to another change (or sit on"
+                + " the old side of a merge, which cannot be checked); publish them in Gerrit");
       }
     }
     if (drafts.isEmpty()) {
@@ -81,8 +81,8 @@ final class PublishDrafts implements Tool {
 
   /**
    * The commit a draft of this revision sits on: the revision's, or for the old side of the diff
-   * its parent. For a merge without a numbered parent that is a commit Gerrit makes up: the draft's
-   * own is taken, as it cannot be checked.
+   * its parent. Null when it cannot be told: for a merge without a numbered parent that is a commit
+   * Gerrit makes up, and such a draft is left for the Gerrit UI to publish.
    */
   private static String expectedCommit(CommitInfo commit, CommentInfo draft) {
     if (draft.side != Side.PARENT) {
@@ -91,6 +91,6 @@ final class PublishDrafts implements Tool {
     int parent = draft.parent != null ? draft.parent : commit.parents.size() == 1 ? 1 : 0;
     return parent >= 1 && parent <= commit.parents.size()
         ? commit.parents.get(parent - 1).commit
-        : draft.parent == null ? draft.commitId : null;
+        : null;
   }
 }
