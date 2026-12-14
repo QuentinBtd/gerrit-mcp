@@ -17,6 +17,9 @@ claude mcp add --transport http gerrit https://review.example.org/a/plugins/@PLU
   --header "Authorization: Basic <base64 of user:http-password>"
 ```
 
+Claude Desktop users install [this server's bundle](../bundle) instead (sign in first): it
+is named after this server, knows its URL and asks only for the username and HTTP password.
+
 ## Access
 
 Authentication is Gerrit's own; the plugin has none. Using the endpoint requires the global

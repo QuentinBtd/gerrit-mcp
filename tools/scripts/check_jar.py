@@ -30,6 +30,8 @@ def main(path, version, release):
             "NOTICE",
             "Documentation/about.md",
             "Documentation/config.md",
+            "claude-desktop/manifest.json",
+            "claude-desktop/server/index.js",
             "io/github/quentinbtd/gerrit/mcp/Module.class",
             "io/github/quentinbtd/gerrit/mcp/HttpModule.class",
         ]:

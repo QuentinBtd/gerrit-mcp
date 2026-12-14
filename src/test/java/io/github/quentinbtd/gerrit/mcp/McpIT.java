@@ -101,6 +101,28 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void bundleIsOfferedToSignedInUsersOnly() throws Exception {
+    anonymousRestSession.get("/plugins/mcp/bundle").assertForbidden();
+    // No capability needed: the bundle holds nothing that is not public.
+    RestResponse response = userRestSession.get("/plugins/mcp/bundle");
+    response.assertOK();
+    assertThat(response.getHeader("Content-Type")).isEqualTo("application/zip");
+    assertThat(response.getHeader("Content-Disposition"))
+        .isEqualTo("attachment; filename=\"gerrit-mcp-localhost.mcpb\"");
+    assertThat(
+            userRestSession.get("/plugins/mcp/bundle?name=prod").getHeader("Content-Disposition"))
+        .isEqualTo("attachment; filename=\"gerrit-mcp-prod.mcpb\"");
+    userRestSession.get("/plugins/mcp/bundle?name=../x").assertBadRequest();
+    userRestSession.post("/plugins/mcp/bundle").assertMethodNotAllowed();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.enabled", value = "false")
+  public void disabledPluginOffersNoBundle() throws Exception {
+    adminRestSession.get("/plugins/mcp/bundle").assertNotFound();
+  }
+
+  @Test
   public void userWithoutTheCapabilityGets403() throws Exception {
     userRestSession.post(ENDPOINT, rpc("ping", null)).assertStatus(403);
     grantUseMcp();

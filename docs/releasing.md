@@ -11,7 +11,7 @@ release.yml using the exact returned source SHA because token-created events do 
 second workflow. Publishing requires contents:write only in the publisher job. Branch admission,
 version/manifest/changelog/tag consistency, clean source, local gates and the acceptance matrix
 run before building and publishing immutable per-series JARs, the Claude Desktop bundle
-(`claude-desktop/`, packed as `mcp-X.Y.Z-claude-desktop.mcpb`), checksums, provenance and
+(`src/main/resources/claude-desktop/`, packed as `mcp-X.Y.Z-claude-desktop.mcpb`), checksums, provenance and
 third-party inventory.
 
 ```sh

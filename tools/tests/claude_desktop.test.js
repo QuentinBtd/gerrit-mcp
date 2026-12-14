@@ -7,7 +7,10 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { test } = require("node:test");
 
-const BRIDGE = path.join(__dirname, "server", "index.js");
+const BRIDGE = path.join(
+  __dirname,
+  "../../src/main/resources/claude-desktop/server/index.js",
+);
 
 /** Runs the bridge against `gerritUrl`, sends `messages`, returns the lines it answers. */
 async function run(gerritUrl, messages, expected) {

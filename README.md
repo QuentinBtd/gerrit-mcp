@@ -116,11 +116,16 @@ claude mcp add --transport http gerrit https://review.example.org/a/plugins/mcp/
   --header "Authorization: Basic <base64 user:http-password>"
 ```
 
-Claude Desktop: download `mcp-<version>-claude-desktop.mcpb` from a release and open it (or
-**Settings → Extensions → Install Extension**). Claude Desktop asks for the Gerrit URL, your
-username and your HTTP password, and keeps the password in the operating system's keychain.
-The URL must use `https`. The bundle is a small local relay to the endpoint above: the Gerrit
-server still needs the plugin.
+Claude Desktop: sign in to Gerrit, download `https://review.example.org/plugins/mcp/bundle` and
+open the file (or **Settings → Extensions → Install Extension**). This bundle is named after
+the server and already knows its URL, so bundles of several Gerrit servers install side by
+side; Claude Desktop only asks for your username and your HTTP password, and keeps the
+password in the operating system's keychain. Add `?name=prod` to choose the name yourself
+(lowercase letters, digits and hyphens). The URL must use `https`. The bundle is a small local
+relay to the endpoint above and holds no credential.
+
+Each release also carries a generic `mcp-<version>-claude-desktop.mcpb`, which asks for the
+URL too. Claude Desktop keeps one extension per bundle name, so use it for a single server.
 
 Gemini CLI (`~/.gemini/settings.json`):
 

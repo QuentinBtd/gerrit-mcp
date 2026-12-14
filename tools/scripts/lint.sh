@@ -7,4 +7,4 @@ files '*.py' | xargs -0 -r ruff check
 files ':(glob)**/BUILD.bazel' ':(glob)**/*.bzl' 'MODULE.bazel' | xargs -0 -r buildifier -mode=check -lint=warn -warnings=-module-docstring
 actionlint
 python3 -I -m unittest discover -s tools/tests -v
-node --test claude-desktop/
+node --test tools/tests/
