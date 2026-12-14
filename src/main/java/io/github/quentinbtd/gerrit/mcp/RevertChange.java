@@ -1,7 +1,10 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevertInput;
+import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -26,7 +29,9 @@ final class RevertChange implements Tool {
         + " then. Gerrit notifies the owner, reviewers and watchers of the reverted change"
         + " by its usual rules (nobody for a revert created as work in progress). Needs the"
         + " right to upload changes for review on the branch. Calling again creates another"
-        + " revert. Returns the new change as a ChangeInfo JSON entity.";
+        + " revert. If the call fails, a revert may still have been created: look for it"
+        + " with query_changes and \"revertof:<number>\" before calling again. Returns the"
+        + " new change as a ChangeInfo JSON entity.";
   }
 
   @Override
@@ -53,6 +58,15 @@ final class RevertChange implements Tool {
       CreateChange.checkMessage("message", args.get("message").getAsString());
       input.message = args.get("message").getAsString();
     }
-    return Lookup.change(gApi, args).revert(input).info();
+    ChangeApi change = Lookup.change(gApi, args);
+    ChangeInfo revert = change.revert(input).info();
+    // Gerrit finds the change it has just created by its number alone, which can name another
+    // one on servers with imported changes.
+    if (!Integer.valueOf(change.info()._number).equals(revert.revertOf)) {
+      throw new ResourceConflictException(
+          "the revert was created, but Gerrit returned another change: find it with"
+              + " query_changes and \"revertof:<number>\"");
+    }
+    return revert;
   }
 }

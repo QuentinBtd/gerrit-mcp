@@ -31,13 +31,15 @@ final class GetGitParentChanges implements Tool {
         + " change: its immediate parents only, not their own ancestors (see"
         + " get_related_changes for the whole chain). A parent can be a merged change. The list is"
         + " empty when no visible change has the parent commit, for instance when it was"
-        + " pushed without review.";
+        + " pushed without review. Paged as query_changes: when \"truncated\" is true, call again"
+        + " with \"start\" set to \"next_start\".";
   }
 
   @Override
   public JsonObject inputSchema() {
     return new Schema()
         .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
+        .integer("start", ListChangeFiles.START_DESCRIPTION, 0)
         .required("change_id")
         .build();
   }
@@ -55,6 +57,9 @@ final class GetGitParentChanges implements Tool {
     query.addProperty(
         "query",
         parents.stream().map(parent -> "commit:" + parent.commit).collect(joining(" OR ")));
+    if (args.has("start")) {
+      query.add("start", args.get("start"));
+    }
     return queryChanges.call(query);
   }
 }

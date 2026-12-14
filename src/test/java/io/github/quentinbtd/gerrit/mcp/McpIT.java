@@ -1023,6 +1023,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(parents).hasSize(1);
     assertThat(parents.get(0).getAsJsonObject().get("_number").getAsInt())
         .isEqualTo(parent.getChange().getId().get());
+    // Paged as a query: the page after the only parent is empty.
+    args.addProperty("start", 1);
+    assertThat(toolText(adminRestSession, "get_git_parent_changes", args))
+        .isEqualTo("{\"changes\":[]}");
+    args.remove("start");
     args.addProperty("change_id", grandparent);
     assertThat(toolText(adminRestSession, "get_git_parent_changes", args))
         .isEqualTo("{\"changes\":[]}");
