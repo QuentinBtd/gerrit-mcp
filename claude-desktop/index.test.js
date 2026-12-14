@@ -138,6 +138,24 @@ test("turns JSON that is not a JSON-RPC reply into a JSON-RPC error", async () =
   }
 });
 
+test("answers the request when the reply carries no id", async () => {
+  const { server, url } = await serve((req, body, res) => {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end('{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"}}');
+  });
+  try {
+    const [reply] = await run(
+      url,
+      [{ jsonrpc: "2.0", id: 7, method: "tools/list" }],
+      1,
+    );
+    assert.strictEqual(reply.id, 7);
+    assert.match(reply.error.message, /^Gerrit answered HTTP 400.*Parse error/);
+  } finally {
+    server.close();
+  }
+});
+
 test("never sends the password over plain http to another host", async () => {
   const [reply] = await run(
     "http://gerrit.invalid",

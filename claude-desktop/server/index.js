@@ -68,8 +68,13 @@ async function relay(line) {
       );
     }
     const reply = JSON.parse(text);
-    // A proxy may answer JSON of its own: only a JSON-RPC reply may reach stdout.
-    if (reply.jsonrpc !== "2.0" || !("result" in reply || "error" in reply)) {
+    // A proxy may answer JSON of its own, and Gerrit answers unreadable requests without
+    // an id: only the JSON-RPC reply to this request may reach stdout.
+    if (
+      reply.jsonrpc !== "2.0" ||
+      reply.id !== id ||
+      "result" in reply === "error" in reply
+    ) {
       throw new Error(
         `Gerrit answered HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
       );
