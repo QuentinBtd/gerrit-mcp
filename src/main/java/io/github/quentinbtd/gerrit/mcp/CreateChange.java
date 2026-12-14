@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.NotifyHandling;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
@@ -8,8 +9,12 @@ import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 final class CreateChange implements Tool {
+  /** A line Gerrit drops from a commit message, by its own notion of a line. */
+  private static final Pattern COMMENT_LINE = Pattern.compile("(?m)^#");
+
   private final GerritApi gApi;
 
   @Inject
@@ -64,7 +69,7 @@ final class CreateChange implements Tool {
       throw new BadRequestException(
           "leave the Change-Id footer out of \"subject\": Gerrit generates it");
     }
-    if (args.get("subject").getAsString().lines().anyMatch(line -> line.startsWith("#"))) {
+    if (COMMENT_LINE.matcher(args.get("subject").getAsString()).find()) {
       throw new BadRequestException(
           "a line of \"subject\" starts with \"#\": Gerrit would drop it as a comment");
     }
@@ -84,6 +89,10 @@ final class CreateChange implements Tool {
     }
     if (args.has("work_in_progress")) {
       input.workInProgress = args.get("work_in_progress").getAsBoolean();
+      if (input.workInProgress) {
+        // Before 3.15 Gerrit emails the watchers of the project even then.
+        input.notify = NotifyHandling.OWNER;
+      }
     }
     return gApi.changes().createAsInfo(input);
   }

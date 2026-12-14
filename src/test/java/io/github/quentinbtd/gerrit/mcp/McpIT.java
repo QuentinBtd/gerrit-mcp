@@ -22,6 +22,7 @@ import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
 import com.google.gerrit.extensions.client.ProjectState;
+import com.google.gerrit.extensions.client.ProjectWatchInfo;
 import com.google.gerrit.extensions.client.Side;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.ChangeInput;
@@ -875,8 +876,20 @@ public class McpIT extends LightweightPluginDaemonTest {
     args.addProperty("subject", "\u0001change-id: I8473b95934b5732ac55d26311a706c9c2bde9940");
     assertThat(text(toolResult(adminRestSession, "create_change", args)))
         .startsWith("Bad request: ");
+    // A change asked as work in progress is created quietly, on every Gerrit series.
+    ProjectWatchInfo watch = new ProjectWatchInfo();
+    watch.project = project.get();
+    watch.notifyNewChanges = true;
+    gApi.accounts().id(user.id().get()).setWatchedProjects(List.of(watch));
+    sender.clear();
+    args.addProperty("subject", "Quiet");
+    args.addProperty("work_in_progress", true);
+    toolText(adminRestSession, "create_change", args);
+    assertThat(sender.getMessages()).isEmpty();
+    args.remove("work_in_progress");
+
     // Gerrit drops such a line as a comment, and the change would get another subject.
-    args.addProperty("subject", "#123 Fix it\n\nBody");
+    args.addProperty("subject", "Fix it\u2028#123 again");
     assertThat(text(toolResult(adminRestSession, "create_change", args)))
         .startsWith("Bad request: ");
     args.addProperty("subject", "Created by an agent");
