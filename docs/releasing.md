@@ -10,8 +10,9 @@ is assumed. It maintains a release PR then creates a draft/tag. That same workfl
 release.yml using the exact returned source SHA because token-created events do not start a
 second workflow. Publishing requires contents:write only in the publisher job. Branch admission,
 version/manifest/changelog/tag consistency, clean source, local gates and the acceptance matrix
-run before building and publishing immutable per-series JARs, checksums, provenance and third-party
-inventory.
+run before building and publishing immutable per-series JARs, the Claude Desktop bundle
+(`claude-desktop/`, packed as `mcp-X.Y.Z-claude-desktop.mcpb`), checksums, provenance and
+third-party inventory.
 
 ```sh
 mise run release:plan

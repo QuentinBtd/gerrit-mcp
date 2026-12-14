@@ -1,0 +1,56 @@
+{
+  "manifest_version": "0.3",
+  "name": "gerrit-mcp",
+  "display_name": "Gerrit",
+  "version": "0.0.0",
+  "description": "Review Gerrit changes as your own Gerrit user, through the server's mcp plugin.",
+  "long_description": "Relays Claude Desktop to the MCP endpoint that the mcp plugin adds to a Gerrit server. The Gerrit server must have the plugin installed, and your account needs the Use MCP capability.",
+  "author": {
+    "name": "QuentinBtd",
+    "url": "https://github.com/QuentinBtd"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/QuentinBtd/gerrit-mcp"
+  },
+  "license": "Apache-2.0",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "GERRIT_URL": "${user_config.gerrit_url}",
+        "GERRIT_USERNAME": "${user_config.username}",
+        "GERRIT_HTTP_PASSWORD": "${user_config.http_password}"
+      }
+    }
+  },
+  "user_config": {
+    "gerrit_url": {
+      "type": "string",
+      "title": "Gerrit URL",
+      "description": "Base URL of the Gerrit server, for example https://gerrit.example.com. It must use https.",
+      "required": true
+    },
+    "username": {
+      "type": "string",
+      "title": "Username",
+      "description": "Your Gerrit username.",
+      "required": true
+    },
+    "http_password": {
+      "type": "string",
+      "title": "HTTP password",
+      "description": "Generate it in Gerrit under Settings, HTTP Credentials. It is not your login password.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "compatibility": {
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}

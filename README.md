@@ -116,6 +116,12 @@ claude mcp add --transport http gerrit https://review.example.org/a/plugins/mcp/
   --header "Authorization: Basic <base64 user:http-password>"
 ```
 
+Claude Desktop: download `mcp-<version>-claude-desktop.mcpb` from a release and open it (or
+**Settings → Extensions → Install Extension**). Claude Desktop asks for the Gerrit URL, your
+username and your HTTP password, and keeps the password in the operating system's keychain.
+The URL must use `https`. The bundle is a small local relay to the endpoint above: the Gerrit
+server still needs the plugin.
+
 Gemini CLI (`~/.gemini/settings.json`):
 
 ```json

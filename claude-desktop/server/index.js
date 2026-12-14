@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Relays MCP messages from stdio to the Gerrit mcp plugin over HTTP. No dependencies.
+"use strict";
+
+const readline = require("node:readline");
+
+function endpoint(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("The Gerrit URL is not a valid URL");
+  }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  // The HTTP password travels with every request: never send it in clear over a network.
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+    throw new Error("The Gerrit URL must use https");
+  }
+  if (url.username || url.password) {
+    throw new Error("The Gerrit URL must not contain credentials");
+  }
+  url.pathname = url.pathname.replace(/\/+$/, "") + "/a/plugins/mcp/mcp";
+  url.search = "";
+  url.hash = "";
+  return url;
+}
+
+let url;
+let misconfigured;
+try {
+  url = endpoint(process.env.GERRIT_URL || "");
+  if (!process.env.GERRIT_USERNAME || !process.env.GERRIT_HTTP_PASSWORD) {
+    throw new Error("The Gerrit username and HTTP password are required");
+  }
+} catch (e) {
+  // Answer requests with the reason rather than exit: the client then shows it.
+  misconfigured = e;
+}
+
+const headers = {
+  "Content-Type": "application/json",
+  Accept: "application/json",
+  Authorization:
+    "Basic " +
+    Buffer.from(
+      `${process.env.GERRIT_USERNAME}:${process.env.GERRIT_HTTP_PASSWORD}`,
+    ).toString("base64"),
+};
+
+async function relay(line) {
+  let id;
+  try {
+    const message = JSON.parse(line);
+    id = message.id;
+    if (misconfigured) throw misconfigured;
+    // A redirect would turn the POST into a GET, or carry it to another host: refuse it.
+    const res = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      headers,
+      body: line,
+    });
+    const text = await res.text();
+    if (id === undefined || id === null) return;
+    if (!(res.headers.get("content-type") || "").startsWith("application/json")) {
+      throw new Error(
+        `Gerrit answered HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
+      );
+    }
+    const reply = JSON.parse(text);
+    if (message.method === "initialize" && reply.result) {
+      headers["MCP-Protocol-Version"] = reply.result.protocolVersion;
+    }
+    process.stdout.write(JSON.stringify(reply) + "\n");
+  } catch (e) {
+    const reason = e.cause ? `${e.message}: ${e.cause.message}` : e.message;
+    if (id === undefined || id === null) {
+      process.stderr.write(reason + "\n");
+      return;
+    }
+    process.stdout.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: reason },
+      }) + "\n",
+    );
+  }
+}
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  if (line.trim()) relay(line);
+});
