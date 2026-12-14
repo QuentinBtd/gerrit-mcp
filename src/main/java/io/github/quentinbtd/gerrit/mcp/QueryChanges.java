@@ -74,11 +74,12 @@ final class QueryChanges implements Tool {
 
   /**
    * A value for a search operator, quoted. A quote in it would end the quoting and let the value
-   * add operators of its own to the query.
+   * add operators of its own to the query; a backslash escapes what follows it.
    */
   static String quoted(String name, String value) throws BadRequestException {
-    if (value.contains("\"")) {
-      throw new BadRequestException("\"" + name + "\" must not contain a double quote");
+    if (value.contains("\"") || value.contains("\\")) {
+      throw new BadRequestException(
+          "\"" + name + "\" must not contain a double quote or a backslash");
     }
     return "\"" + value + "\"";
   }

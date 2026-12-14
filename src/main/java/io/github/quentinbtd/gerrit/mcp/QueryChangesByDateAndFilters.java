@@ -4,6 +4,8 @@ import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -35,7 +37,9 @@ final class QueryChangesByDateAndFilters implements Tool {
   public JsonObject inputSchema() {
     return new Schema()
         .string("start_date", "First day, as YYYY-MM-DD (\"2026-01-31\"), from 00:00 UTC.")
-        .string("end_date", "Day the range ends at, as YYYY-MM-DD: changes before 00:00 UTC.")
+        .string(
+            "end_date",
+            "Day the range ends at, as YYYY-MM-DD: changes up to 00:00 UTC of that day.")
         .string("project", "Name of a project (\"my/project\").")
         .string(
             "message_substring",
@@ -52,7 +56,7 @@ final class QueryChangesByDateAndFilters implements Tool {
     StringBuilder query = new StringBuilder();
     for (String date : new String[] {"start_date", "end_date"}) {
       String day = args.get(date).getAsString();
-      if (!DAY.matcher(day).matches()) {
+      if (!DAY.matcher(day).matches() || !exists(day)) {
         throw new BadRequestException("\"" + date + "\" must be a day as YYYY-MM-DD");
       }
       query.append(date.equals("start_date") ? "after:" : " before:").append(day);
@@ -82,5 +86,15 @@ final class QueryChangesByDateAndFilters implements Tool {
       }
     }
     return queryChanges.call(delegated);
+  }
+
+  /** Gerrit would read 2026-02-30 as a day of March. */
+  private static boolean exists(String day) {
+    try {
+      LocalDate.parse(day);
+      return true;
+    } catch (DateTimeParseException e) {
+      return false;
+    }
   }
 }

@@ -59,11 +59,7 @@ final class PublishDrafts implements Tool {
     for (CommentInfo draft : drafts) {
       // On servers with imported changes Gerrit can list the drafts of a change of another
       // project that has the same number: they sit on another commit.
-      if (draft.commitId != null && !draft.commitId.equals(expectedCommit(commit, draft))) {
-        throw new ResourceConflictException(
-            "some of your drafts on this change number may belong to another change (or sit on"
-                + " the old side of a merge, which cannot be checked); publish them in Gerrit");
-      }
+      checkOwn(commit, draft);
     }
     if (drafts.isEmpty()) {
       throw new BadRequestException("you have no draft comments on this revision");
@@ -77,6 +73,19 @@ final class PublishDrafts implements Tool {
     JsonObject result = new JsonObject();
     result.addProperty("published", drafts.size());
     return result;
+  }
+
+  /**
+   * Refuses a draft that may not be of this change. On servers with imported changes Gerrit can
+   * list the drafts of a change of another project that has the same number: they sit on another
+   * commit.
+   */
+  static void checkOwn(CommitInfo commit, CommentInfo draft) throws ResourceConflictException {
+    if (draft.commitId != null && !draft.commitId.equals(expectedCommit(commit, draft))) {
+      throw new ResourceConflictException(
+          "some of your drafts on this change number may belong to another change (or sit on"
+              + " the old side of a merge, which cannot be checked); handle them in Gerrit");
+    }
   }
 
   /**

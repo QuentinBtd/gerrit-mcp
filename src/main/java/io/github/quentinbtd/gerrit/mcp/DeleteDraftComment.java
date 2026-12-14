@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.common.CommentInfo;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -48,7 +49,9 @@ final class DeleteDraftComment implements Tool {
     ChangeApi change = Lookup.change(gApi, args);
     for (CommentInfo draft : change.draftsAsList()) {
       if (draft.id.equals(id)) {
-        change.revision(draft.patchSet).draft(id).delete();
+        RevisionApi revision = change.revision(draft.patchSet);
+        PublishDrafts.checkOwn(revision.commit(false), draft);
+        revision.draft(id).delete();
         JsonObject result = new JsonObject();
         result.addProperty("deleted", id);
         return result;

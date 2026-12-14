@@ -22,8 +22,9 @@ final class RevertChange implements Tool {
   @Override
   public String description() {
     return "Creates a new change that reverts one merged change: an open change owned by the"
-        + " caller, to be reviewed and submitted like any other; nothing is undone until then."
-        + " Gerrit notifies the owner, reviewers and watchers of the reverted change. Needs the"
+        + " caller, to be reviewed and submitted like any other; nothing is undone until"
+        + " then. Gerrit notifies the owner, reviewers and watchers of the reverted change"
+        + " by its usual rules (nobody for a revert created as work in progress). Needs the"
         + " right to upload changes for review on the branch. Calling again creates another"
         + " revert. Returns the new change as a ChangeInfo JSON entity.";
   }
