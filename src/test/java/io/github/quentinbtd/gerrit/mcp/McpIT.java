@@ -981,6 +981,7 @@ public class McpIT extends LightweightPluginDaemonTest {
         new String[][] {
           {"start_date", "yesterday"},
           {"start_date", "2026-02-30"},
+          {"project", "^.*"},
           {"message_substring", "C:\\temp"},
           {"status", "open OR is:private"},
           {"project", "p\" OR is:open OR project:\"q"}

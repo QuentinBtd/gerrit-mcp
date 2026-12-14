@@ -27,7 +27,10 @@ final class RevertSubmission implements Tool {
         + " to be reviewed and submitted like any other; nothing is undone until then."
         + " Gerrit notifies the people of the reverted changes by its usual rules. Needs the"
         + " right to upload changes for review on every branch involved. Calling again"
-        + " creates the reverts again. Returns the new changes in \"revert_changes\".";
+        + " creates the reverts again. The reverts are created one by one: if the call"
+        + " fails, some may exist already; look for them with query_changes and"
+        + " \"revertof:<number>\", for each change of the submission, before calling again."
+        + " Returns the new changes in \"revert_changes\".";
   }
 
   @Override
@@ -42,7 +45,8 @@ final class RevertSubmission implements Tool {
         .string(
             "message",
             "Explanation put under the subject Gerrit writes for each revert (\"Revert"
-                + " \"<subject>\"\"), without a Change-Id footer.")
+                + " \"<subject>\"\"), without a Change-Id footer. Some Gerrit versions leave it"
+                + " out of the revert of a change that is itself a revert.")
         .required("change_id")
         .build();
   }
