@@ -1,8 +1,11 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevertInput;
+import com.google.gerrit.extensions.client.ChangeStatus;
 import com.google.gerrit.extensions.restapi.AuthException;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -58,11 +61,19 @@ final class RevertSubmission implements Tool {
       CreateChange.checkMessage("message", args.get("message").getAsString());
       input.message = args.get("message").getAsString();
     }
+    ChangeApi change = Lookup.change(gApi, args);
+    if (change.info().status != ChangeStatus.MERGED) {
+      throw new ResourceConflictException("only a merged change can be reverted");
+    }
     try {
-      return Lookup.change(gApi, args).revertSubmission(input);
+      return change.revertSubmission(input);
     } catch (AuthException e) {
       // Gerrit's message names the branch of a change of the submission the caller may not see.
       throw new AuthException("not permitted to revert one or more changes of the submission", e);
+    } catch (ResourceConflictException e) {
+      // Same for the state of a project of the submission.
+      throw new ResourceConflictException(
+          "one or more changes of the submission cannot be reverted as they are", e);
     }
   }
 }

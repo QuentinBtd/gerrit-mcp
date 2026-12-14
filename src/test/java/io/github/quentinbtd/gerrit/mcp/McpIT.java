@@ -982,6 +982,7 @@ public class McpIT extends LightweightPluginDaemonTest {
           {"start_date", "yesterday"},
           {"start_date", "2026-02-30"},
           {"project", "^.*"},
+          {"message_substring", "^1.2.3"},
           {"message_substring", "C:\\temp"},
           {"status", "open OR is:private"},
           {"project", "p\" OR is:open OR project:\"q"}

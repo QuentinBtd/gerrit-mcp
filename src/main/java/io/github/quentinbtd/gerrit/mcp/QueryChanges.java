@@ -81,6 +81,10 @@ final class QueryChanges implements Tool {
       throw new BadRequestException(
           "\"" + name + "\" must not contain a double quote or a backslash");
     }
+    // Gerrit reads a value starting with "^" as a regular expression, even quoted.
+    if (value.startsWith("^")) {
+      throw new BadRequestException("\"" + name + "\" must not start with \"^\"");
+    }
     return "\"" + value + "\"";
   }
 }

@@ -67,10 +67,6 @@ final class QueryChangesByDateAndFilters implements Tool {
     }
     query.append(" status:").append(status);
     if (args.has("project")) {
-      // Gerrit reads a project starting with "^" as a regular expression, even quoted.
-      if (args.get("project").getAsString().startsWith("^")) {
-        throw new BadRequestException("\"project\" must be the name of one project");
-      }
       query
           .append(" project:")
           .append(QueryChanges.quoted("project", args.get("project").getAsString()));
