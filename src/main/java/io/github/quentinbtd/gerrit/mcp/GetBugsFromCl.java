@@ -27,10 +27,10 @@ final class GetBugsFromCl implements Tool {
 
   @Override
   public String description() {
-    return "Returns the bug identifiers a change refers to, read from the footers of the commit"
-        + " message of one revision (patch set): the values of its \"Bug:\", \"Fixed:\","
-        + " \"Fixes:\", \"Closes:\" and \"Issue:\" lines, as written (\"123\","
-        + " \"b/456\"). The list is empty when there is none.";
+    return "Returns the bug identifiers a change refers to, read from the footers (the last"
+        + " paragraph) of the commit message of one revision (patch set): the values of its"
+        + " \"Bug:\", \"Fixed:\", \"Fixes:\", \"Closes:\" and \"Issue:\" lines, as written"
+        + " (\"123\", \"b/456\"). The list is empty when there is none.";
   }
 
   @Override
@@ -45,7 +45,9 @@ final class GetBugsFromCl implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     Set<String> bugs = new LinkedHashSet<>();
-    for (String line : Lookup.revision(gApi, args).commit(false).message.split("\n")) {
+    // Footers are the last paragraph of the message: the same words in the body are prose.
+    String message = Lookup.revision(gApi, args).commit(false).message.strip();
+    for (String line : message.substring(message.lastIndexOf("\n\n") + 1).split("\n")) {
       Matcher footer = FOOTER.matcher(line);
       if (footer.matches()) {
         for (String bug : footer.group(1).split("[,\\s]+")) {

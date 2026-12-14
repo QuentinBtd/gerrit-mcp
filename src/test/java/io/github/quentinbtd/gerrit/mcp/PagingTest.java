@@ -29,8 +29,8 @@ public class PagingTest {
 
   @Test
   public void keepsWholeItemsWithinTheByteLimitAndAtLeastOne() {
-    // The envelope reserve is 64 bytes and each item costs 4 ("x" quoted, plus a comma).
-    McpConfig config = new McpConfig(true, 50, 64 + 8);
+    // The envelope reserve is 96 bytes and each item costs 4 ("x" quoted, plus a comma).
+    McpConfig config = new McpConfig(true, 50, 96 + 8);
     assertThat(Paging.slice(config, "items", ITEMS, 1, s -> s).toString())
         .isEqualTo("{\"items\":[\"b\",\"c\"],\"truncated\":true,\"next_start\":3}");
     McpConfig tiny = new McpConfig(true, 50, 1);

@@ -11,8 +11,11 @@ import java.util.function.Function;
 
 /** Builds list results that stay valid JSON within the configured limits. */
 final class Paging {
-  /** Upper bound of the JSON around the items: field names, truncated and next_start. */
-  private static final int ENVELOPE_BYTES = 64;
+  /**
+   * Upper bound of the JSON around the items: field names, truncated, next_start and the
+   * non_visible_changes of changes_submitted_together.
+   */
+  private static final int ENVELOPE_BYTES = 96;
 
   /**
    * Returns {@code {"<field>": [...]}} with the whole items that fit in plugin.mcp.maxDiffBytes,

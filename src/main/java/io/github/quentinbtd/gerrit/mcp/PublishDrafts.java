@@ -3,10 +3,14 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.common.CommentInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.util.ArrayList;
+import java.util.List;
 
 final class PublishDrafts implements Tool {
   private final GerritApi gApi;
@@ -25,7 +29,8 @@ final class PublishDrafts implements Tool {
   public String description() {
     return "Publishes all the caller's draft comments on one revision (patch set) of a change, with"
         + " an optional message: they become visible to others at once and Gerrit notifies them"
-        + " by email as for a review made in its UI. Drafts on other revisions are left alone;"
+        + " by email as for a review made in its UI (not on a work-in-progress change whose"
+        + " \"has_review_started\" is false). Drafts on other revisions are left alone;"
         + " list_draft_comments shows the \"patch_set\" of each draft. Returns the number of"
         + " comments published.";
   }
@@ -48,18 +53,31 @@ final class PublishDrafts implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     RevisionApi revision = PostReviewComment.reviewed(gApi, args);
-    int drafts = revision.draftsAsList().size();
-    if (drafts == 0) {
+    // Named one by one: a draft saved while this runs is not published with the others.
+    String commit = revision.commit(false).commit;
+    List<String> drafts = new ArrayList<>();
+    for (CommentInfo draft : revision.draftsAsList()) {
+      // On servers with imported changes Gerrit can list the drafts of a change of another
+      // project that has the same number: they sit on another commit.
+      if (draft.commitId != null && !draft.commitId.equals(commit)) {
+        throw new ResourceConflictException(
+            "some of your drafts on this change number belong to another change; publish them"
+                + " in Gerrit");
+      }
+      drafts.add(draft.id);
+    }
+    if (drafts.isEmpty()) {
       throw new BadRequestException("you have no draft comments on this revision");
     }
     ReviewInput review = new ReviewInput();
     review.drafts = ReviewInput.DraftHandling.PUBLISH;
+    review.draftIdsToPublish = drafts;
     if (args.has("message")) {
       review.message = args.get("message").getAsString();
     }
     revision.review(review);
     JsonObject result = new JsonObject();
-    result.addProperty("published", drafts);
+    result.addProperty("published", drafts.size());
     return result;
   }
 }

@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.common.ChangeInput;
+import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -39,15 +40,27 @@ final class CreateChange implements Tool {
     return new Schema()
         .string("project", "Name of the project (\"my/project\").")
         .string("branch", "Name of the target branch (\"master\").")
-        .string("subject", "Commit message of the change; its first line is the subject.")
+        .string(
+            "subject",
+            "Commit message of the change, without a Change-Id footer; its first line is the"
+                + " subject.")
         .string("topic", "Topic of the new change (\"my-feature\").")
-        .bool("work_in_progress", "true to create the change as work in progress. Default: false.")
+        .bool(
+            "work_in_progress",
+            "true to create the change as work in progress, false as ready for review. Default:"
+                + " what the project and the caller's preferences say.")
         .required("project", "branch", "subject")
         .build();
   }
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    // Gerrit looks a given Change-Id up among all changes, hidden ones included, and its
+    // answer would tell whether one has it.
+    if (args.get("subject").getAsString().lines().anyMatch(l -> l.startsWith("Change-Id:"))) {
+      throw new BadRequestException(
+          "leave the Change-Id footer out of \"subject\": Gerrit generates it");
+    }
     ChangeInput input =
         new ChangeInput(
             args.get("project").getAsString(),

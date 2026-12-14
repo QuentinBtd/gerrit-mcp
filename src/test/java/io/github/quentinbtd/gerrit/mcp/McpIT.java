@@ -757,6 +757,7 @@ public class McpIT extends LightweightPluginDaemonTest {
                 testRepo,
                 "Fix the thing\n\n"
                     + "A bug: in prose is not a footer.\n\n"
+                    + "Bug: 999\nis a line of the body.\n\n"
                     + "Bug: 123\n"
                     + "Fixed: b/456, 789\n"
                     + "bug: 123\n",
@@ -789,6 +790,15 @@ public class McpIT extends LightweightPluginDaemonTest {
       assertThat(refused.get("isError").getAsBoolean()).isTrue();
       assertThat(text(refused)).startsWith("Bad request: ");
     }
+    args.remove("line");
+    // Gerrit would save a draft on any path: only files of the revision, as for a review.
+    for (String path : new String[] {"no/such/file", "README.md"}) {
+      args.addProperty("path", path);
+      JsonObject refused = toolResult(adminRestSession, "post_draft_comment", args);
+      assertThat(refused.get("isError").getAsBoolean()).isTrue();
+      assertThat(text(refused)).startsWith("Bad request: ");
+    }
+    args.addProperty("path", "a.txt");
     args.addProperty("line", 2);
     assertThat(toolText(adminRestSession, "post_draft_comment", args)).contains("Draft me");
 
@@ -840,6 +850,13 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(info.subject).isEqualTo("Created by an agent");
     assertThat(info.owner._accountId).isEqualTo(admin.id().get());
     assertThat(info.workInProgress).isNull();
+
+    // A Change-Id of the caller's choice would let Gerrit tell whether a hidden change has it.
+    args.addProperty("subject", "Mine\n\nChange-Id: I8473b95934b5732ac55d26311a706c9c2bde9940\n");
+    JsonObject footer = toolResult(adminRestSession, "create_change", args);
+    assertThat(footer.get("isError").getAsBoolean()).isTrue();
+    assertThat(text(footer)).startsWith("Bad request: ");
+    args.addProperty("subject", "Created by an agent");
 
     // Not without the right to upload changes for review.
     grantUseMcp();

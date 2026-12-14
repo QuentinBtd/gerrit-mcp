@@ -28,9 +28,9 @@ final class ListDraftComments implements Tool {
   public String description() {
     return "Lists the caller's own draft comments on a change, on all its revisions: comments saved"
         + " but not published, that nobody else can see. Each has its \"id\", \"path\","
-        + " \"line\", \"patch_set\" and \"message\". publish_drafts publishes them. Long"
-        + " lists are paged: when \"truncated\" is true, call again with \"start\" set to"
-        + " \"next_start\".";
+        + " \"patch_set\" and \"message\", and its \"line\" unless it is about the whole"
+        + " file. publish_drafts publishes them. Long lists are paged: when \"truncated\" is"
+        + " true, call again with \"start\" set to \"next_start\".";
   }
 
   @Override
