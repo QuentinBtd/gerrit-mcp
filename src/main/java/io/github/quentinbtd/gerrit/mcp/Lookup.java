@@ -109,8 +109,9 @@ final class Lookup {
    * author cannot read.
    */
   static String commit(ProjectApi project, JsonObject args) throws ResourceNotFoundException {
-    boolean named = args.has("revision");
-    String revision = named ? args.get("revision").getAsString() : "HEAD";
+    String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
+    // "HEAD" said or not is the HEAD of the project, never a tag of that name.
+    boolean named = !revision.equals("HEAD");
     String commit = null;
     try {
       if (named && revision.matches(SHA_1)) {

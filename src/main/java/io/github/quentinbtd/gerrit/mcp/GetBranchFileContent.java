@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.projects.ProjectApi;
 import com.google.gerrit.extensions.restapi.BinaryResult;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -44,8 +45,12 @@ final class GetBranchFileContent implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     String path = GetFileContent.path(args);
-    try (BinaryResult content =
-        Lookup.project(gApi, args).branch(args.get("branch").getAsString()).file(path)) {
+    ProjectApi project = Lookup.project(gApi, args);
+    // By its full name Gerrit gives any ref for a branch: a patch set is not merged code.
+    String branch =
+        Lookup.branch(gApi, args.get("project").getAsString(), args.get("branch").getAsString())
+            .ref;
+    try (BinaryResult content = project.branch(branch).file(path)) {
       return GetFileContent.read(content, config.maxDiffBytes, path);
     } catch (IOException e) {
       throw new UncheckedIOException(e);

@@ -1875,6 +1875,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     args.addProperty("file_path", "/etc/passwd");
     assertThat(text(toolResult(userRestSession, "get_branch_file_content", args)))
         .startsWith("Bad request: ");
+    // A ref that is no branch does not hold merged code.
+    args.addProperty("file_path", "project.config");
+    args.addProperty("branch", "refs/meta/config");
+    assertThat(text(toolResult(adminRestSession, "get_branch_file_content", args)))
+        .startsWith("Not found: ");
     args.addProperty("file_path", "merged.txt");
     args.addProperty("branch", "no-such-branch");
     assertThat(text(toolResult(userRestSession, "get_branch_file_content", args)))
@@ -2298,6 +2303,17 @@ public class McpIT extends LightweightPluginDaemonTest {
     branch.addProperty("branch", "from-head");
     toolText(adminRestSession, "create_branch", branch);
     assertThat(gApi.projects().name(project.get()).branch("from-head").get().revision)
+        .isEqualTo(gApi.projects().name(project.get()).branch("master").get().revision);
+    // Nor does a tag named HEAD stand for HEAD when it is said.
+    gApi.projects().name(project.get()).tag("HEAD").create(new TagInput());
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Newest", ImmutableMap.of("newest.txt", "newest\n"))
+        .to("refs/heads/master")
+        .assertOkStatus();
+    branch.addProperty("branch", "from-said-head");
+    branch.addProperty("revision", "HEAD");
+    toolText(adminRestSession, "create_branch", branch);
+    assertThat(gApi.projects().name(project.get()).branch("from-said-head").get().revision)
         .isEqualTo(gApi.projects().name(project.get()).branch("master").get().revision);
     // A branch by its full name is not looked up as a tag when it is missing.
     branch.addProperty("branch", "from-missing");
