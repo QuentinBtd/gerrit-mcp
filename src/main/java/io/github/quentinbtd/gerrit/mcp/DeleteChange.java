@@ -20,11 +20,13 @@ final class DeleteChange implements Tool {
 
   @Override
   public String description() {
-    return "Deletes a change for good, with its patch sets, comments and votes: nothing of "
-        + "it can be recovered, and nobody is notified. To close a change and keep its "
-        + "history, use abandon_change. Merged changes cannot be deleted. Needs the right "
-        + "to delete changes: by default owners may delete their own open or abandoned "
-        + "changes, administrators any. Returns the identifier of the deleted change.";
+    return "Deletes a change for good, with its patch sets, comments, votes and the "
+        + "unpublished change edits of every user: Gerrit cannot bring it back, and nobody "
+        + "is notified. It does not erase what was copied: commits that another change or "
+        + "ref builds on, clones and emails remain. To close a change and keep its history, "
+        + "use abandon_change. Merged changes cannot be deleted. Needs the right to delete "
+        + "changes: by default owners may delete their own open or abandoned changes, "
+        + "administrators any. Returns the identifier of the deleted change.";
   }
 
   @Override
