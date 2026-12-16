@@ -49,6 +49,7 @@ final class CreateTag implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     ProjectApi project = Lookup.project(gApi, args);
+    Lookup.refName("tag", args);
     TagInput input = new TagInput();
     input.revision = Lookup.commit(project, args);
     if (args.has("message")) {

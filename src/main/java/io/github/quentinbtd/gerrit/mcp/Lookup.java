@@ -91,10 +91,15 @@ final class Lookup {
   static BranchInfo branch(GerritApi gApi, String project, String branch)
       throws ResourceNotFoundException {
     try {
-      return gApi.projects().name(project).branch(branch).get();
+      BranchInfo info = gApi.projects().name(project).branch(branch).get();
+      // Gerrit also finds a tag, or HEAD, when given its full name.
+      if (info.ref.startsWith("refs/heads/")) {
+        return info;
+      }
     } catch (RestApiException e) {
-      throw new ResourceNotFoundException("no visible branch \"" + branch + "\"");
+      // Not a visible branch.
     }
+    throw new ResourceNotFoundException("no visible branch \"" + branch + "\"");
   }
 
   /**
@@ -107,13 +112,23 @@ final class Lookup {
     String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
     String commit = null;
     try {
-      // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
-      commit = project.branch(args.has("revision") ? revision : project.head()).get().revision;
+      // A commit first: a ref can be named like one.
+      if (args.has("revision") && revision.matches(SHA_1)) {
+        commit = project.commit(revision).get().commit;
+      }
+    } catch (RestApiException e) {
+      // Not a visible commit.
+    }
+    try {
+      if (commit == null) {
+        // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
+        commit = project.branch(args.has("revision") ? revision : project.head()).get().revision;
+      }
     } catch (RestApiException e) {
       // Not a visible branch.
     }
     try {
-      // A tag or a commit only when the caller names one: never in place of HEAD.
+      // A tag only when the caller names one: never in place of HEAD.
       if (commit == null && args.has("revision")) {
         TagInfo tag = project.tag(revision).get();
         commit = tag.object != null ? tag.object : tag.revision;
@@ -121,19 +136,23 @@ final class Lookup {
     } catch (RestApiException e) {
       // Not a visible tag.
     }
-    try {
-      if (commit == null && args.has("revision") && revision.matches(SHA_1)) {
-        commit = project.commit(revision).get().commit;
-      }
-    } catch (RestApiException e) {
-      // Not a visible commit.
-    }
-    // Only a commit goes on to Gerrit: it would resolve a name again, to a tag before a branch.
+    // Only a commit goes on to Gerrit, which would resolve a name again, to a tag before a
+    // branch. "^0" says so: alone, the SHA-1 could be the name of a ref.
     if (commit != null && commit.matches(SHA_1)) {
-      return commit;
+      return commit + "^0";
     }
     throw new ResourceNotFoundException(
         "no visible branch, tag or commit \"" + revision + "\" (a commit by its full SHA-1)");
+  }
+
+  /**
+   * Refuses the name of a new branch or tag that starts with a slash: Gerrit drops the slash,
+   * creates the ref, then fails to read it back under the name it was given.
+   */
+  static void refName(String argument, JsonObject args) throws BadRequestException {
+    if (args.get(argument).getAsString().startsWith("/")) {
+      throw new BadRequestException("\"" + argument + "\" must not start with a slash");
+    }
   }
 
   /**

@@ -24,7 +24,7 @@ Reloading the plugin is not enough.
     are not listed and calling one is refused. Default: `false`.
 
 `plugin.@PLUGIN@.maxResults`
-:   Maximum number of entries a tool returns in one call (for example changes of a search).
+:   Maximum number of entries in one page of a paged list (for example changes of a search).
     Tools say when a result was cut and how to get the next page. Minimum `1`. Default: `50`.
 
 `plugin.@PLUGIN@.maxDiffBytes`

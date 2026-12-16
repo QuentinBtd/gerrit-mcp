@@ -48,6 +48,7 @@ final class CreateBranch implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     ProjectApi project = Lookup.project(gApi, args);
+    Lookup.refName("branch", args);
     BranchInput input = new BranchInput();
     input.revision = Lookup.commit(project, args);
     try {

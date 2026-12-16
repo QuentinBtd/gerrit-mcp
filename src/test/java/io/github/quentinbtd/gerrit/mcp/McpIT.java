@@ -2158,6 +2158,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     move.addProperty("destination", "no-such-branch");
     assertThat(text(toolResult(adminRestSession, "move_change", move)))
         .isEqualTo("Not found: no visible branch \"no-such-branch\"");
+    // Gerrit would take a tag, by its full name, for a branch.
+    gApi.projects().name(project.get()).tag("v0").create(new TagInput());
+    move.addProperty("destination", "refs/tags/v0");
+    assertThat(text(toolResult(adminRestSession, "move_change", move))).startsWith("Not found: ");
     // Gerrit would take a Git revision expression for a branch.
     move.addProperty("destination", "stable~0");
     assertThat(text(toolResult(adminRestSession, "move_change", move))).startsWith("Not found: ");
@@ -2235,6 +2239,12 @@ public class McpIT extends LightweightPluginDaemonTest {
         .isEqualTo("refs/heads/stable-2");
     assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
         .startsWith("Conflict: ");
+
+    branch.addProperty("branch", "/slashed");
+    assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
+        .startsWith("Bad request: ");
+    assertThat(toolText(adminRestSession, "list_branches", projectOnly(branch)))
+        .doesNotContain("slashed");
 
     // Without a revision, from the branch HEAD points to, even when a tag has its name.
     gApi.projects().name(project.get()).tag("master").create(new TagInput());
@@ -2455,6 +2465,12 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject args = change.deepCopy();
     args.addProperty("file_path", path);
     toolText(adminRestSession, "delete_file_in_edit", args);
+  }
+
+  private static JsonObject projectOnly(JsonObject args) {
+    JsonObject only = new JsonObject();
+    only.add("project", args.get("project"));
+    return only;
   }
 
   private static JsonObject json(String text) {

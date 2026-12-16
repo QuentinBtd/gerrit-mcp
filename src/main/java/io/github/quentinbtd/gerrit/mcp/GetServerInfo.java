@@ -23,9 +23,9 @@ final class GetServerInfo implements Tool {
   @Override
   public String description() {
     return "Returns the version of the Gerrit server and the limits of these tools: whether "
-        + "the tools that change something are enabled (\"write_tools\"), the most entries a "
-        + "list returns (\"max_results\") and the most bytes a text result returns "
-        + "(\"max_bytes\").";
+        + "the tools that change something are enabled (\"write_tools\"), the most entries "
+        + "one page of a paged list holds (\"max_results\") and the most bytes a text result "
+        + "returns (\"max_bytes\").";
   }
 
   @Override
