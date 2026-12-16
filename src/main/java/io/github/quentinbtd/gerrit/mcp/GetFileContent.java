@@ -20,6 +20,10 @@ final class GetFileContent implements Tool {
   /** Git itself calls a file binary when a NUL byte appears in this many leading bytes. */
   static final int BINARY_PROBE_BYTES = 8000;
 
+  static final String PATH_DESCRIPTION =
+      "Path of the file from the root of the repository, without a leading slash"
+          + " (\"src/main/App.java\").";
+
   private static final String NOT_UTF_8 =
       "[note: this file is not valid UTF-8; undecodable bytes are shown as \uFFFD]\n";
 
@@ -50,10 +54,7 @@ final class GetFileContent implements Tool {
   public JsonObject inputSchema() {
     return new Schema()
         .string("change_id", Lookup.CHANGE_ID_DESCRIPTION)
-        .string(
-            "file_path",
-            "Path of the file from the root of the repository, without a leading slash"
-                + " (\"src/main/App.java\").")
+        .string("file_path", PATH_DESCRIPTION)
         .string("revision", Lookup.REVISION_DESCRIPTION)
         .required("change_id", "file_path")
         .build();
@@ -61,6 +62,16 @@ final class GetFileContent implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    String path = path(args);
+    try (BinaryResult content = Lookup.revision(gApi, args).file(path).content()) {
+      return read(content, config.maxDiffBytes, path);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The file_path argument, checked. */
+  static String path(JsonObject args) throws BadRequestException {
     String path = args.get("file_path").getAsString();
     // Keep input that cannot name a file away from Gerrit's path handling.
     if (path.startsWith("/") || path.endsWith("/") || path.length() > 4096) {
@@ -68,11 +79,7 @@ final class GetFileContent implements Tool {
           "file_path must be a file path relative to the repository root, like"
               + " \"src/main/App.java\"");
     }
-    try (BinaryResult content = Lookup.revision(gApi, args).file(path).content()) {
-      return read(content, config.maxDiffBytes, path);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    return path;
   }
 
   /**

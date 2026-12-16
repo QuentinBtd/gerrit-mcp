@@ -62,5 +62,16 @@ final class Paging {
     return page(config, field, items, from, to < all.size());
   }
 
+  /** The limit to ask Gerrit for: one entry more than a page, to learn whether entries remain. */
+  static int probeLimit(McpConfig config) {
+    return Math.min(config.maxResults, Integer.MAX_VALUE - 1) + 1;
+  }
+
+  /** Pages what Gerrit returned from {@code start} when asked for {@link #probeLimit}. */
+  static JsonObject probed(McpConfig config, String field, List<?> found, int start) {
+    boolean more = found.size() > config.maxResults;
+    return page(config, field, more ? found.subList(0, config.maxResults) : found, start, more);
+  }
+
   private Paging() {}
 }

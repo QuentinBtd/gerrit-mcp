@@ -3,6 +3,7 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.api.projects.ProjectApi;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -62,6 +63,21 @@ final class Lookup {
       return change.revision(revision);
     } catch (ResourceNotFoundException e) {
       throw new ResourceNotFoundException("the change has no revision \"" + revision + "\"");
+    }
+  }
+
+  /**
+   * Looks a project up. As for a change, every failure becomes the same "not found": Gerrit's own
+   * messages tell a hidden project from a missing one.
+   */
+  static ProjectApi project(GerritApi gApi, JsonObject args) throws ResourceNotFoundException {
+    String name = args.get("project").getAsString();
+    try {
+      ProjectApi project = gApi.projects().name(name);
+      String unused = project.get().name;
+      return project;
+    } catch (RestApiException e) {
+      throw new ResourceNotFoundException("no visible project \"" + name + "\"");
     }
   }
 

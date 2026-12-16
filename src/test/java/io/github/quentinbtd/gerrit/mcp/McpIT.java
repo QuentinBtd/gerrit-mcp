@@ -21,7 +21,9 @@ import com.google.gerrit.entities.Project;
 import com.google.gerrit.extensions.api.changes.DraftInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
+import com.google.gerrit.extensions.api.projects.BranchInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
+import com.google.gerrit.extensions.api.projects.TagInput;
 import com.google.gerrit.extensions.client.ChangeStatus;
 import com.google.gerrit.extensions.client.ProjectState;
 import com.google.gerrit.extensions.client.ProjectWatchInfo;
@@ -61,7 +63,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     "list_draft_comments",
     "get_bugs_from_cl",
     "get_revision_commit",
-    "get_git_parent_changes"
+    "get_git_parent_changes",
+    "get_file_blame",
+    "get_mergeable",
+    "get_included_in",
+    "get_patch"
   };
 
   /** Tools that change something; only available with plugin.mcp.writeTools. */
@@ -83,7 +89,8 @@ public class McpIT extends LightweightPluginDaemonTest {
           "delete_draft_comments");
 
   /** The revision tools that also require file_path. */
-  private static final List<String> FILE_TOOLS = List.of("get_file_diff", "get_file_content");
+  private static final List<String> FILE_TOOLS =
+      List.of("get_file_diff", "get_file_content", "get_file_blame");
 
   @Inject private ProjectOperations projectOperations;
 
@@ -292,7 +299,21 @@ public class McpIT extends LightweightPluginDaemonTest {
             "get_most_recent_cl",
             "query_changes_by_date_and_filters",
             "get_revision_commit",
-            "get_git_parent_changes")
+            "get_git_parent_changes",
+            "get_self",
+            "list_projects",
+            "list_branches",
+            "list_tags",
+            "get_branch_file_content",
+            "get_file_blame",
+            "get_mergeable",
+            "get_included_in",
+            "get_patch",
+            "query_accounts",
+            "list_groups",
+            "get_group_members",
+            "get_project_config",
+            "get_server_info")
         .inOrder();
   }
 
@@ -985,11 +1006,12 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject args = new JsonObject();
     args.addProperty("start_date", "2000-01-01");
     args.addProperty("end_date", "2100-01-01");
+    // Other tests merge changes on this server: look at this project only.
+    args.addProperty("project", project.get());
     // Merged changes by default.
     assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
         .isEqualTo("{\"changes\":[]}");
     args.addProperty("status", "open");
-    args.addProperty("project", project.get());
     args.addProperty("message_substring", "Dated");
     assertThat(toolText(adminRestSession, "query_changes_by_date_and_filters", args))
         .contains("Dated subject");
@@ -1767,6 +1789,179 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  public void getSelfReturnsTheCaller() throws Exception {
+    grantUseMcp();
+    JsonObject self = json(toolText(userRestSession, "get_self", new JsonObject()));
+    assertThat(self.get("_account_id").getAsInt()).isEqualTo(user.id().get());
+    assertThat(self.get("username").getAsString()).isEqualTo(user.username());
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.maxResults", value = "1")
+  public void listProjectsShowsVisibleProjectsInPages() throws Exception {
+    grantUseMcp();
+    Project.NameKey second =
+        projectOperations.newProject().name(project.get() + "-second").create();
+    Project.NameKey hidden =
+        projectOperations.newProject().name(project.get() + "-hidden").create();
+    ConfigInput state = new ConfigInput();
+    state.state = ProjectState.HIDDEN;
+    gApi.projects().name(hidden.get()).config(state);
+
+    JsonObject args = new JsonObject();
+    args.addProperty("match", project.get());
+    List<String> names = new ArrayList<>();
+    for (int start = 0; start >= 0; ) {
+      args.addProperty("start", start);
+      JsonObject page = json(toolText(userRestSession, "list_projects", args));
+      assertThat(page.getAsJsonArray("projects").size()).isEqualTo(1);
+      names.add(page.getAsJsonArray("projects").get(0).getAsJsonObject().get("name").getAsString());
+      start = page.has("next_start") ? page.get("next_start").getAsInt() : -1;
+    }
+    assertThat(names).containsExactly(project.get(), second.get()).inOrder();
+  }
+
+  @Test
+  public void branchesTagsAndBranchFilesAreRead() throws Exception {
+    grantUseMcp();
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Merged", ImmutableMap.of("merged.txt", "on master\n"))
+        .to("refs/heads/master")
+        .assertOkStatus();
+    gApi.projects().name(project.get()).branch("stable-1").create(new BranchInput());
+    gApi.projects().name(project.get()).tag("v1.0").create(new TagInput());
+
+    JsonObject args = new JsonObject();
+    args.addProperty("project", project.get());
+    assertThat(toolText(userRestSession, "list_branches", args))
+        .contains("\"ref\":\"refs/heads/stable-1\"");
+    assertThat(toolText(userRestSession, "list_tags", args)).contains("\"ref\":\"refs/tags/v1.0\"");
+    args.addProperty("match", "STABLE");
+    String stable = toolText(userRestSession, "list_branches", args);
+    assertThat(stable).contains("refs/heads/stable-1");
+    assertThat(stable).doesNotContain("refs/heads/master");
+    args.remove("match");
+
+    args.addProperty("branch", "master");
+    args.addProperty("file_path", "merged.txt");
+    assertThat(toolText(userRestSession, "get_branch_file_content", args)).isEqualTo("on master\n");
+    args.addProperty("file_path", "/etc/passwd");
+    assertThat(text(toolResult(userRestSession, "get_branch_file_content", args)))
+        .startsWith("Bad request: ");
+    args.addProperty("file_path", "merged.txt");
+    args.addProperty("branch", "no-such-branch");
+    assertThat(text(toolResult(userRestSession, "get_branch_file_content", args)))
+        .startsWith("Not found: ");
+
+    // A project the caller cannot see answers as one that does not exist.
+    ConfigInput state = new ConfigInput();
+    state.state = ProjectState.HIDDEN;
+    gApi.projects().name(project.get()).config(state);
+    args.addProperty("branch", "master");
+    for (String tool :
+        List.of("list_branches", "list_tags", "get_branch_file_content", "get_project_config")) {
+      JsonObject call = args.deepCopy();
+      if (!tool.equals("get_branch_file_content")) {
+        call.remove("branch");
+        call.remove("file_path");
+      }
+      List<String> answers = new ArrayList<>();
+      for (String name : new String[] {"no-such-project", project.get()}) {
+        call.addProperty("project", name);
+        JsonObject missing = toolResult(userRestSession, tool, call);
+        assertThat(missing.get("isError").getAsBoolean()).isTrue();
+        answers.add(text(missing).replace(name, "X"));
+      }
+      assertThat(answers).containsExactly("Not found: no visible project \"X\"", answers.get(0));
+    }
+  }
+
+  @Test
+  public void blameMergeabilityAndPatchOfARevision() throws Exception {
+    String number = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", project.get() + "~" + number);
+    JsonObject mergeable = json(toolText(adminRestSession, "get_mergeable", args));
+    assertThat(mergeable.get("mergeable").getAsBoolean()).isTrue();
+
+    String patch = toolText(adminRestSession, "get_patch", args);
+    assertThat(patch).contains("Subject: [PATCH] Add files");
+    assertThat(patch).contains("diff --git a/a.txt b/a.txt");
+    assertThat(patch).contains("+two");
+
+    args.addProperty("file_path", "a.txt");
+    JsonArray blame =
+        json(toolText(adminRestSession, "get_file_blame", args)).getAsJsonArray("blame");
+    assertThat(blame.size()).isEqualTo(1);
+    JsonObject entry = blame.get(0).getAsJsonObject();
+    assertThat(entry.get("author").getAsString()).isEqualTo(admin.fullName());
+    assertThat(entry.getAsJsonArray("ranges").toString()).isEqualTo("[{\"start\":1,\"end\":2}]");
+  }
+
+  @Test
+  public void includedInListsTheBranchesOfAMergedChange() throws Exception {
+    String number = pushChange();
+    JsonObject args = new JsonObject();
+    args.addProperty("change_id", project.get() + "~" + number);
+    assertThat(json(toolText(adminRestSession, "get_included_in", args)).getAsJsonArray("branches"))
+        .isEmpty();
+    gApi.changes().id(number).current().review(ReviewInput.approve());
+    gApi.changes().id(number).current().submit();
+    assertThat(
+            json(toolText(adminRestSession, "get_included_in", args))
+                .getAsJsonArray("branches")
+                .toString())
+        .isEqualTo("[\"master\"]");
+  }
+
+  @Test
+  public void accountsAndGroupsAreSearched() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "email:" + user.email());
+    JsonArray accounts =
+        json(toolText(adminRestSession, "query_accounts", args)).getAsJsonArray("accounts");
+    assertThat(accounts.size()).isEqualTo(1);
+    assertThat(accounts.get(0).getAsJsonObject().get("_account_id").getAsInt())
+        .isEqualTo(user.id().get());
+    args.addProperty("query", "nosuchoperator:x");
+    assertThat(text(toolResult(adminRestSession, "query_accounts", args)))
+        .startsWith("Bad request: ");
+
+    JsonObject match = new JsonObject();
+    match.addProperty("match", "administr");
+    assertThat(toolText(adminRestSession, "list_groups", match))
+        .contains("\"name\":\"Administrators\"");
+
+    JsonObject group = new JsonObject();
+    group.addProperty("group", "Administrators");
+    JsonArray members =
+        json(toolText(adminRestSession, "get_group_members", group)).getAsJsonArray("members");
+    assertThat(members.toString()).contains("\"_account_id\":" + admin.id().get());
+    group.addProperty("group", "no-such-group");
+    assertThat(text(toolResult(adminRestSession, "get_group_members", group)))
+        .startsWith("Not found: ");
+  }
+
+  @Test
+  public void projectConfigAndServerInfoAreRead() throws Exception {
+    grantUseMcp();
+    JsonObject args = new JsonObject();
+    args.addProperty("project", project.get());
+    JsonObject asAdmin = json(toolText(adminRestSession, "get_project_config", args));
+    assertThat(asAdmin.getAsJsonObject("config").has("submit_type")).isTrue();
+    assertThat(asAdmin.getAsJsonArray("labels").toString()).contains("\"name\":\"Code-Review\"");
+    assertThat(asAdmin.has("submit_requirements")).isTrue();
+    // Without access to the project's configuration, the public part is still returned.
+    JsonObject asUser = json(toolText(userRestSession, "get_project_config", args));
+    assertThat(asUser.getAsJsonObject("config").has("submit_type")).isTrue();
+
+    JsonObject server = json(toolText(userRestSession, "get_server_info", new JsonObject()));
+    assertThat(server.get("gerrit_version").getAsString()).isNotEmpty();
+    assertThat(server.get("write_tools").getAsBoolean()).isFalse();
+    assertThat(server.get("max_results").getAsInt()).isEqualTo(50);
+  }
+
+  @Test
   @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "80")
   public void longOutputIsTruncatedWithANotice() throws Exception {
     int number =
@@ -1848,6 +2043,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject result = toolResult(session, name, args);
     assertThat(result.get("isError").getAsBoolean()).isFalse();
     return text(result);
+  }
+
+  private static JsonObject json(String text) {
+    return JsonParser.parseString(text).getAsJsonObject();
   }
 
   private static String text(JsonObject toolResult) {
