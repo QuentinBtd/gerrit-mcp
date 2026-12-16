@@ -1,5 +1,6 @@
 package io.github.quentinbtd.gerrit.mcp;
 
+import com.google.common.primitives.Ints;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.RebaseInput;
 import com.google.gerrit.extensions.restapi.BadRequestException;
@@ -58,7 +59,8 @@ final class RebaseChange implements Tool {
     if (args.has("base")) {
       input.base = args.get("base").getAsString();
       // A change number here could name a change of another project on some servers.
-      if (!input.base.matches("[0-9a-f]{40}")) {
+      // Even shaped like a SHA-1, digits that make a number are one to Gerrit.
+      if (!input.base.matches("[0-9a-f]{40}") || Ints.tryParse(input.base) != null) {
         throw new BadRequestException(
             "\"base\" must be a full commit SHA-1 (40 hexadecimal digits)");
       }

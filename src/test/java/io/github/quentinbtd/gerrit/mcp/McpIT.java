@@ -2118,6 +2118,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     rebase.addProperty("base", number);
     assertThat(text(toolResult(adminRestSession, "rebase_change", rebase)))
         .startsWith("Bad request: ");
+    // Digits shaped like a SHA-1 are a change number to Gerrit.
+    rebase.addProperty("base", "0".repeat(40 - number.length()) + number);
+    assertThat(text(toolResult(adminRestSession, "rebase_change", rebase)))
+        .startsWith("Bad request: ");
     rebase.remove("base");
     assertThat(json(toolText(adminRestSession, "rebase_change", rebase)).get("_number").getAsInt())
         .isEqualTo(Integer.parseInt(number));
@@ -2235,8 +2239,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     branch.addProperty("branch", "stable-2");
     assertThat(text(toolResult(userRestSession, "create_branch", branch)))
         .startsWith("Permission denied: ");
-    assertThat(json(toolText(adminRestSession, "create_branch", branch)).get("ref").getAsString())
-        .isEqualTo("refs/heads/stable-2");
+    assertThat(toolText(adminRestSession, "create_branch", branch))
+        .isEqualTo("{\"created\":\"stable-2\"}");
+    assertThat(gApi.projects().name(project.get()).branch("stable-2").get().revision)
+        .isEqualTo(gApi.projects().name(project.get()).branch("master").get().revision);
     assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
         .startsWith("Conflict: ");
 
@@ -2253,9 +2259,14 @@ public class McpIT extends LightweightPluginDaemonTest {
         .to("refs/heads/master")
         .assertOkStatus();
     branch.addProperty("branch", "from-head");
-    assertThat(
-            json(toolText(adminRestSession, "create_branch", branch)).get("revision").getAsString())
+    toolText(adminRestSession, "create_branch", branch);
+    assertThat(gApi.projects().name(project.get()).branch("from-head").get().revision)
         .isEqualTo(gApi.projects().name(project.get()).branch("master").get().revision);
+    // A branch by its full name is not looked up as a tag when it is missing.
+    branch.addProperty("branch", "from-missing");
+    branch.addProperty("revision", "refs/heads/no-such-branch");
+    assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
+        .startsWith("Not found: ");
 
     JsonObject tag = new JsonObject();
     tag.addProperty("project", project.get());
@@ -2264,17 +2275,16 @@ public class McpIT extends LightweightPluginDaemonTest {
     tag.addProperty("message", "Release 2.0");
     assertThat(text(toolResult(userRestSession, "create_tag", tag)))
         .startsWith("Permission denied: ");
-    JsonObject created = json(toolText(adminRestSession, "create_tag", tag));
-    assertThat(created.get("ref").getAsString()).isEqualTo("refs/tags/v2.0");
-    assertThat(created.get("message").getAsString()).isEqualTo("Release 2.0");
+    assertThat(toolText(adminRestSession, "create_tag", tag)).isEqualTo("{\"created\":\"v2.0\"}");
+    assertThat(gApi.projects().name(project.get()).tag("v2.0").get().message)
+        .isEqualTo("Release 2.0");
 
     // Only what the caller can see by name, not any Git revision expression.
     tag.addProperty("tag", "v2.1");
     tag.addProperty("revision", "stable-2~0");
     assertThat(text(toolResult(adminRestSession, "create_tag", tag))).startsWith("Not found: ");
     tag.addProperty("revision", "v2.0");
-    assertThat(json(toolText(adminRestSession, "create_tag", tag)).get("ref").getAsString())
-        .isEqualTo("refs/tags/v2.1");
+    assertThat(toolText(adminRestSession, "create_tag", tag)).isEqualTo("{\"created\":\"v2.1\"}");
 
     tag.addProperty("project", "no-such-project");
     assertThat(text(toolResult(adminRestSession, "create_tag", tag)))

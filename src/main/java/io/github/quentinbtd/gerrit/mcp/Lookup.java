@@ -109,27 +109,29 @@ final class Lookup {
    * author cannot read.
    */
   static String commit(ProjectApi project, JsonObject args) throws ResourceNotFoundException {
-    String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
+    boolean named = args.has("revision");
+    String revision = named ? args.get("revision").getAsString() : "HEAD";
     String commit = null;
     try {
-      // A commit first: a ref can be named like one.
-      if (args.has("revision") && revision.matches(SHA_1)) {
-        commit = project.commit(revision).get().commit;
-      }
-    } catch (RestApiException e) {
-      // Not a visible commit.
-    }
-    try {
-      if (commit == null) {
+      if (!named) {
         // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
-        commit = project.branch(args.has("revision") ? revision : project.head()).get().revision;
+        commit = project.branch(project.head()).get().revision;
+      } else if (revision.matches(SHA_1)) {
+        // A commit and nothing else: a ref can be named like one.
+        commit = project.commit(revision).get().commit;
+      } else if (!revision.startsWith("refs/tags/")) {
+        commit = project.branch(revision).get().revision;
       }
     } catch (RestApiException e) {
-      // Not a visible branch.
+      // Not visible as that.
     }
     try {
-      // A tag only when the caller names one: never in place of HEAD.
-      if (commit == null && args.has("revision")) {
+      // A tag when the caller names one, or a short name that is no branch: never in place of
+      // HEAD, of a commit or of "refs/heads/...", which Gerrit would look up as a tag too.
+      if (commit == null
+          && named
+          && !revision.matches(SHA_1)
+          && (revision.startsWith("refs/tags/") || !revision.startsWith("refs/"))) {
         TagInfo tag = project.tag(revision).get();
         commit = tag.object != null ? tag.object : tag.revision;
       }

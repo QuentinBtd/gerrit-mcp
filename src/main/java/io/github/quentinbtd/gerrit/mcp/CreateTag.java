@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.projects.ProjectApi;
+import com.google.gerrit.extensions.api.projects.TagApi;
 import com.google.gerrit.extensions.api.projects.TagInput;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -24,7 +25,8 @@ final class CreateTag implements Tool {
   public String description() {
     return "Creates a tag in a project: an annotated tag with the caller as tagger when "
         + "\"message\" is given, a lightweight tag otherwise. Needs the right to create tags "
-        + "there. Fails when the tag exists. Returns the tag as a TagInfo JSON entity.";
+        + "there. Fails when the tag exists. Returns the name of the created tag; see "
+        + "list_tags for what it points to.";
   }
 
   @Override
@@ -39,8 +41,10 @@ final class CreateTag implements Tool {
         .string("tag", "Name of the new tag (\"v1.0\").")
         .string(
             "revision",
-            "What the tag points to: a full commit SHA-1, or the name of a branch or of a "
-                + "tag, that the caller can see. Default: the HEAD of the project.")
+            "What the tag points to, which the caller must be able to see: a full commit SHA-1, or"
+                + " the name of a branch or of a tag (a short name is a branch before a tag;"
+                + " \"refs/heads/...\" and \"refs/tags/...\" say which). Default: the HEAD of the "
+                + "project.")
         .string("message", "Message of the tag; makes it an annotated tag.")
         .required("project", "tag")
         .build();
@@ -55,6 +59,11 @@ final class CreateTag implements Tool {
     if (args.has("message")) {
       input.message = args.get("message").getAsString();
     }
-    return project.tag(args.get("tag").getAsString()).create(input).get();
+    String tag = args.get("tag").getAsString();
+    // Not read back: the caller may create a tag they cannot read.
+    TagApi unused = project.tag(tag).create(input);
+    JsonObject result = new JsonObject();
+    result.addProperty("created", tag);
+    return result;
   }
 }

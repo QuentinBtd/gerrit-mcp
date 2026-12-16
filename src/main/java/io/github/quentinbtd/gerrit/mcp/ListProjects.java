@@ -2,9 +2,11 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.projects.Projects;
+import com.google.gerrit.extensions.common.ProjectInfo;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.util.List;
 
 final class ListProjects implements Tool {
   private final GerritApi gApi;
@@ -54,6 +56,16 @@ final class ListProjects implements Tool {
     if (args.has("match")) {
       request = request.withSubstring(args.get("match").getAsString());
     }
-    return Paging.probed(config, "projects", request.get(), start);
+    List<ProjectInfo> found = request.get();
+    // Gerrit may stop before the limit it was given, and flags the last project then.
+    if (!found.isEmpty() && Boolean.TRUE.equals(found.get(found.size() - 1)._moreProjects)) {
+      return Paging.page(
+          config,
+          "projects",
+          found.subList(0, Math.min(found.size(), config.maxResults)),
+          start,
+          true);
+    }
+    return Paging.probed(config, "projects", found, start);
   }
 }

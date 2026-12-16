@@ -56,7 +56,8 @@ final class ApplyFix implements Tool {
                 .integer(
                     "start_character",
                     "Position in that line where the range starts, 0-based: 0 is before its first"
-                        + " character.",
+                        + " character. Positions count UTF-16 code units: a character outside the"
+                        + " Basic Multilingual Plane, like most emoji, counts for two.",
                     0)
                 .integer("end_line", "Last line of the range, 1-based.", 1)
                 .integer(

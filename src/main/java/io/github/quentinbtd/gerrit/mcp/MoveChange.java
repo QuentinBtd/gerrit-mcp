@@ -63,8 +63,8 @@ final class MoveChange implements Tool {
       throw new ResourceConflictException(
           "the change cannot be moved to "
               + branch
-              + ": it is closed, already on that branch, a merge commit, or a change with"
-              + " the same Change-Id exists there");
+              + ": it may be closed, on that branch already, contained in it already, or a"
+              + " change with the same Change-Id may exist there");
     }
 
     JsonObject result = new JsonObject();
