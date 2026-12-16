@@ -12,6 +12,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 final class ApplyFix implements Tool {
   private final GerritApi gApi;
@@ -98,6 +100,30 @@ final class ApplyFix implements Tool {
     }
     if (input.fixReplacementInfos.isEmpty()) {
       throw new BadRequestException("\"replacements\" must not be empty");
+    }
+    // Gerrit applies ranges that go backwards or overlap without complaint, to other lines.
+    List<FixReplacementInfo> sorted = new ArrayList<>(input.fixReplacementInfos);
+    sorted.sort(
+        Comparator.comparing((FixReplacementInfo fix) -> fix.path)
+            .thenComparingInt(fix -> fix.range.startLine)
+            .thenComparingInt(fix -> fix.range.startCharacter)
+            .thenComparingInt(fix -> fix.range.endLine)
+            .thenComparingInt(fix -> fix.range.endCharacter));
+    FixReplacementInfo previous = null;
+    for (FixReplacementInfo fix : sorted) {
+      Comment.Range range = fix.range;
+      if (range.endLine < range.startLine
+          || (range.endLine == range.startLine && range.endCharacter < range.startCharacter)) {
+        throw new BadRequestException("a range ends before it starts");
+      }
+      if (previous != null
+          && previous.path.equals(fix.path)
+          && (range.startLine < previous.range.endLine
+              || (range.startLine == previous.range.endLine
+                  && range.startCharacter < previous.range.endCharacter))) {
+        throw new BadRequestException("ranges of one file must not overlap");
+      }
+      previous = fix;
     }
     RevisionApi revision = PostReviewComment.reviewed(gApi, args);
     // Gerrit checks this itself only when it creates the edit, not when one exists.

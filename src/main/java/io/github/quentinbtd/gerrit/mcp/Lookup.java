@@ -120,7 +120,11 @@ final class Lookup {
         // A commit and nothing else: a ref can be named like one.
         commit = project.commit(revision).get().commit;
       } else if (!revision.startsWith("refs/tags/")) {
-        commit = project.branch(revision).get().revision;
+        BranchInfo branch = project.branch(revision).get();
+        // By its full name Gerrit gives any ref for a branch, an unpublished change edit too.
+        if (branch.ref.startsWith("refs/heads/")) {
+          commit = branch.revision;
+        }
       }
     } catch (RestApiException e) {
       // Not visible as that.

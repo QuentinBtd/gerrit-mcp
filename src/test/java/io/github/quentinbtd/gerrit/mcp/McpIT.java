@@ -2069,6 +2069,15 @@ public class McpIT extends LightweightPluginDaemonTest {
     fix.addProperty("revision", "current");
     assertThat(text(toolResult(adminRestSession, "apply_fix", fix))).startsWith("Bad request: ");
     fix.addProperty("revision", "1");
+    // Gerrit would apply a range that goes backwards, or two that overlap, to other text.
+    JsonObject backwards = fix.deepCopy();
+    backwards.getAsJsonArray("replacements").get(0).getAsJsonObject().addProperty("start_line", 2);
+    assertThat(text(toolResult(adminRestSession, "apply_fix", backwards)))
+        .isEqualTo("Bad request: a range ends before it starts");
+    JsonObject twice = fix.deepCopy();
+    twice.getAsJsonArray("replacements").add(replacement.deepCopy());
+    assertThat(text(toolResult(adminRestSession, "apply_fix", twice)))
+        .isEqualTo("Bad request: ranges of one file must not overlap");
     assertThat(json(toolText(adminRestSession, "apply_fix", fix)).has("commit")).isTrue();
 
     JsonObject edit =
@@ -2309,6 +2318,12 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(toolResult(adminRestSession, "create_tag", tag))).startsWith("Not found: ");
     tag.addProperty("revision", "v2.0");
     assertThat(toolText(adminRestSession, "create_tag", tag)).isEqualTo("{\"created\":\"v2.1\"}");
+    // A ref that is no branch, as a change edit is, is nothing to tag.
+    JsonObject meta = new JsonObject();
+    meta.addProperty("project", project.get());
+    meta.addProperty("tag", "from-meta");
+    meta.addProperty("revision", "refs/meta/config");
+    assertThat(text(toolResult(adminRestSession, "create_tag", meta))).startsWith("Not found: ");
 
     tag.addProperty("project", "no-such-project");
     assertThat(text(toolResult(adminRestSession, "create_tag", tag)))
