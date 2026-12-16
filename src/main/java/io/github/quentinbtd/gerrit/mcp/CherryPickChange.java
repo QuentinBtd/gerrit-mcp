@@ -27,14 +27,15 @@ final class CherryPickChange implements Tool {
   @Override
   public String description() {
     return "Cherry-picks one revision (patch set) of a change onto another branch of the "
-        + "same project: creates a new open change there, owned by the caller, or a new "
-        + "patch set when an open change with the same Change-Id already exists on that "
-        + "branch; that change then also takes the work-in-progress state of the source "
-        + "and, when the source has a topic, the topic \"<topic>-<branch>\". Gerrit notifies "
-        + "as for any new change. The new change is not private and a private change is "
-        + "refused: its content would become visible to everyone who reads the destination "
-        + "branch. Fails on a conflict. Needs the right to upload changes for review on the "
-        + "destination branch. Returns the resulting change as a ChangeInfo JSON entity.";
+        + "same project: creates a new open change there, owned by the caller, or, without "
+        + "\"message\", a new patch set when an open change with the same Change-Id already "
+        + "exists on that branch; that change then also takes the work-in-progress state of "
+        + "the source and, when the source has a topic, the topic \"<topic>-<branch>\". "
+        + "Gerrit notifies as for any new change. The new change is not private and a "
+        + "private change is refused: its content would become visible to everyone who "
+        + "reads the destination branch. Fails on a conflict. Needs the right to upload "
+        + "changes for review on the destination branch. Returns the resulting change as a "
+        + "ChangeInfo JSON entity.";
   }
 
   @Override
@@ -50,8 +51,9 @@ final class CherryPickChange implements Tool {
         .string("destination", "Name of the branch to cherry-pick onto (\"stable-1.0\").")
         .string(
             "message",
-            "Commit message of the new change, without a Change-Id footer. Default: the "
-                + "message of the cherry-picked commit.")
+            "Commit message of the new change, without a Change-Id footer: it gets a new "
+                + "Change-Id, so a new change is always created. Default: the message of the "
+                + "cherry-picked commit, with its Change-Id.")
         .required("change_id", "destination")
         .build();
   }
