@@ -24,6 +24,7 @@ import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
 import com.google.gerrit.extensions.api.projects.BranchInput;
 import com.google.gerrit.extensions.api.projects.ConfigInput;
+import com.google.gerrit.extensions.api.projects.ProjectInput;
 import com.google.gerrit.extensions.api.projects.TagInput;
 import com.google.gerrit.extensions.client.ChangeStatus;
 import com.google.gerrit.extensions.client.ProjectState;
@@ -2279,6 +2280,9 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
         .startsWith("Conflict: ");
 
+    branch.addProperty("branch", "refs/remotes/origin/release");
+    assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
+        .startsWith("Bad request: ");
     branch.addProperty("branch", "/slashed");
     assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
         .startsWith("Bad request: ");
@@ -2324,6 +2328,15 @@ public class McpIT extends LightweightPluginDaemonTest {
     meta.addProperty("tag", "from-meta");
     meta.addProperty("revision", "refs/meta/config");
     assertThat(text(toolResult(adminRestSession, "create_tag", meta))).startsWith("Not found: ");
+    // Nor is the HEAD of a project that only holds permissions: it is that same ref.
+    ProjectInput permissions = new ProjectInput();
+    permissions.name = name("permissions-only");
+    permissions.permissionsOnly = true;
+    gApi.projects().create(permissions);
+    meta.addProperty("project", permissions.name);
+    meta.remove("revision");
+    assertThat(text(toolResult(adminRestSession, "create_tag", meta))).startsWith("Not found: ");
+    assertThat(gApi.projects().name(permissions.name).tags().get()).isEmpty();
 
     tag.addProperty("project", "no-such-project");
     assertThat(text(toolResult(adminRestSession, "create_tag", tag)))

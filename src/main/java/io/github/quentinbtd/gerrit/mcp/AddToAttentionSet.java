@@ -22,9 +22,9 @@ final class AddToAttentionSet implements Tool {
   @Override
   public String description() {
     return "Adds one user to the attention set of a change: the people whose turn it is to "
-        + "act on it. Gerrit shows it to them and notifies them by email. The user must be "
-        + "the owner, a reviewer or a CC of the change: see add_reviewer. Returns the "
-        + "account that was added.";
+        + "act on it. Gerrit shows it to them on their dashboard; do not count on an email "
+        + "reaching them. The user must be the owner, a reviewer or a CC of the change: see "
+        + "add_reviewer. Returns the account that was added.";
   }
 
   @Override

@@ -113,15 +113,14 @@ final class Lookup {
     String revision = named ? args.get("revision").getAsString() : "HEAD";
     String commit = null;
     try {
-      if (!named) {
-        // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
-        commit = project.branch(project.head()).get().revision;
-      } else if (revision.matches(SHA_1)) {
+      if (named && revision.matches(SHA_1)) {
         // A commit and nothing else: a ref can be named like one.
         commit = project.commit(revision).get().commit;
       } else if (!revision.startsWith("refs/tags/")) {
-        BranchInfo branch = project.branch(revision).get();
-        // By its full name Gerrit gives any ref for a branch, an unpublished change edit too.
+        // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
+        BranchInfo branch = project.branch(named ? revision : project.head()).get();
+        // By its full name Gerrit gives any ref for a branch, an unpublished change edit too;
+        // and the HEAD of a project that only holds permissions is its configuration.
         if (branch.ref.startsWith("refs/heads/")) {
           commit = branch.revision;
         }
@@ -156,8 +155,13 @@ final class Lookup {
    * creates the ref, then fails to read it back under the name it was given.
    */
   static void refName(String argument, JsonObject args) throws BadRequestException {
-    if (args.get(argument).getAsString().startsWith("/")) {
+    String name = args.get(argument).getAsString();
+    if (name.startsWith("/")) {
       throw new BadRequestException("\"" + argument + "\" must not start with a slash");
+    }
+    // Gerrit creates such a ref where no branch is listed or fetched.
+    if (argument.equals("branch") && name.startsWith("refs/") && !name.startsWith("refs/heads/")) {
+      throw new BadRequestException("\"branch\" must be a branch: a name, or refs/heads/...");
     }
   }
 
