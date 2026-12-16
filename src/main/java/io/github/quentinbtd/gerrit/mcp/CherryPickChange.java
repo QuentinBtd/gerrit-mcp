@@ -66,6 +66,10 @@ final class CherryPickChange implements Tool {
     CherryPickInput input = new CherryPickInput();
     input.destination =
         Lookup.branch(gApi, source.project, args.get("destination").getAsString()).ref;
+    // Onto its own branch, Gerrit would put the picked patch set back as the latest one.
+    if (input.destination.equals("refs/heads/" + source.branch)) {
+      throw new BadRequestException("the change is on that branch already");
+    }
     if (args.has("message")) {
       CreateChange.checkMessage("message", args.get("message").getAsString());
       input.message = args.get("message").getAsString();

@@ -47,16 +47,25 @@ final class QueryAccounts implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     int start = args.has("start") ? args.get("start").getAsInt() : 0;
-    List<AccountInfo> found =
-        gApi.accounts()
-            .query(args.get("query").getAsString())
-            .withLimit(config.maxResults)
-            .withStart(start)
-            .withOption(ListAccountsOption.DETAILS)
-            .get();
-    // Gerrit flags the last account of a page when more accounts match the query.
-    boolean more =
-        !found.isEmpty() && Boolean.TRUE.equals(found.get(found.size() - 1)._moreAccounts);
-    return Paging.page(config, "accounts", found, start, more);
+    for (int limit = config.maxResults; ; ) {
+      List<AccountInfo> found =
+          gApi.accounts()
+              .query(args.get("query").getAsString())
+              .withLimit(limit)
+              .withStart(start)
+              .withOption(ListAccountsOption.DETAILS)
+              .get();
+      // Gerrit flags the last account of a page when more accounts match the query.
+      boolean more =
+          !found.isEmpty() && Boolean.TRUE.equals(found.get(found.size() - 1)._moreAccounts);
+      JsonObject page = Paging.page(config, "accounts", found, start, more);
+      int kept = page.getAsJsonArray("accounts").size();
+      if (kept == found.size()) {
+        return page;
+      }
+      // Gerrit sorts each page by name after it took it from the index: a page cut short
+      // here is not the start of what "start" counts. Ask again for what fits.
+      limit = kept;
+    }
   }
 }

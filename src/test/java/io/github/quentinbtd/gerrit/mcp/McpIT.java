@@ -1976,6 +1976,25 @@ public class McpIT extends LightweightPluginDaemonTest {
   }
 
   @Test
+  @GerritConfig(name = "plugin.mcp.maxDiffBytes", value = "450")
+  public void accountPagesCutBySizeSkipNobody() throws Exception {
+    JsonObject args = new JsonObject();
+    args.addProperty("query", "is:active");
+    List<Integer> ids = new ArrayList<>();
+    for (int start = 0; start >= 0; ) {
+      args.addProperty("start", start);
+      JsonObject page = json(toolText(adminRestSession, "query_accounts", args));
+      for (JsonElement account : page.getAsJsonArray("accounts")) {
+        ids.add(account.getAsJsonObject().get("_account_id").getAsInt());
+      }
+      start = page.has("next_start") ? page.get("next_start").getAsInt() : -1;
+    }
+    assertThat(ids).containsNoDuplicates();
+    assertThat(ids).containsAtLeast(admin.id().get(), user.id().get());
+    assertThat(ids.size()).isEqualTo(gApi.accounts().query("is:active").get().size());
+  }
+
+  @Test
   public void projectConfigAndServerInfoAreRead() throws Exception {
     grantUseMcp();
     JsonObject args = new JsonObject();
@@ -2150,6 +2169,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
         .startsWith("Conflict: ");
     gApi.changes().id(number).setPrivate(false);
+    // Onto its own branch, the picked patch set would become the latest one again.
+    pick.addProperty("destination", "master");
+    assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
+        .isEqualTo("Bad request: the change is on that branch already");
+    assertThat(gApi.changes().id(number).get().revisions).hasSize(3);
     pick.addProperty("destination", "no-such-branch");
     assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
         .isEqualTo("Not found: no visible branch \"no-such-branch\"");

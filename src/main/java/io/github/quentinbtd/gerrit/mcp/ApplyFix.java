@@ -31,10 +31,11 @@ final class ApplyFix implements Tool {
     return "Replaces ranges of text in files of one revision (patch set) of an open change "
         + "and stores the result in the caller's change edit, creating it when it does not "
         + "exist: a way to change a few lines without sending whole files. The revision "
-        + "must be the current patch set. Ranges of one file must not overlap. A change "
-        + "edit is the caller's own unpublished draft of a new patch set: other users do "
-        + "not see it until publish_edit, save those allowed to read private changes. "
-        + "Returns the edit as an EditInfo JSON entity.";
+        + "must be the current patch set. Ranges of one file must not overlap. Gerrit "
+        + "rewrites each file it touches as UTF-8: do not use this on a file in another "
+        + "encoding. A change edit is the caller's own unpublished draft of a new patch "
+        + "set: other users do not see it until publish_edit, save those allowed to read "
+        + "private changes. Returns the edit as an EditInfo JSON entity.";
   }
 
   @Override
