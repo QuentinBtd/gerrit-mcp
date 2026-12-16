@@ -23,10 +23,12 @@ final class SubmitChange implements Tool {
   public String description() {
     return "Submits one revision (patch set) of a change: merges it into its destination "
         + "branch, for everyone. It must be the current patch set and meet the submit "
-        + "requirements of the project. Gerrit submits with it the open changes it depends "
-        + "on and, on some servers, those of the same topic: call "
-        + "changes_submitted_together first to see them all. This cannot be undone, only "
-        + "reverted by another change. Needs the right to submit. Returns the new status.";
+        + "requirements of the project. Depending on how the project submits, Gerrit "
+        + "submits with it the open changes it depends on and, on some servers, those of "
+        + "the same topic: call changes_submitted_together first to see which. A private "
+        + "change becomes public when submitted, with its earlier patch sets and comments. "
+        + "This cannot be undone, only reverted by another change. Needs the right to "
+        + "submit. Returns the new status.";
   }
 
   @Override

@@ -25,8 +25,9 @@ final class ChangesSubmittedTogether implements Tool {
 
   @Override
   public String description() {
-    return "Lists the changes that would be submitted together with a change: itself, the open"
-        + " changes it depends on and, on servers configured so, those with the same topic. The"
+    return "Lists the changes that would be submitted together with a change: itself and,"
+        + " depending on how the project submits, the open changes it depends on; on servers"
+        + " configured so, also those with the same topic. The"
         + " list is empty when the change would be submitted alone."
         + " \"non_visible_changes\" counts those the caller cannot see. Long lists are paged:"
         + " when \"truncated\" is true, call again with \"start\" set to \"next_start\".";

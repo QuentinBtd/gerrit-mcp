@@ -24,9 +24,10 @@ final class MoveChange implements Tool {
   @Override
   public String description() {
     return "Moves an open change to another destination branch of its project, keeping its "
-        + "patch sets. Gerrit removes the votes of the change; only the lowest vote of a "
-        + "label that blocks submission by its own function is kept. Needs the right to "
-        + "abandon the change and to upload to the new branch. Returns the new branch.";
+        + "patch sets. Whoever can read the new branch then sees the change with its whole "
+        + "history. Gerrit removes the votes of the change; only the lowest vote of a label "
+        + "that blocks submission by its own function is kept. Needs the right to abandon "
+        + "the change and to upload to the new branch. Returns the new branch.";
   }
 
   @Override
