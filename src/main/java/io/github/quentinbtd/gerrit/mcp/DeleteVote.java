@@ -21,11 +21,11 @@ final class DeleteVote implements Tool {
 
   @Override
   public String description() {
-    return "Removes the vote of one user on one label of an open change; Gerrit notifies "
-        + "them by email. To change the caller's own vote, vote again with "
-        + "post_review_comment. Needs the right to remove votes: by default project owners "
-        + "and administrators. Returns the label and the account number whose vote was "
-        + "removed.";
+    return "Removes the vote of one user on one label of a change that is not merged, an "
+        + "abandoned one included; Gerrit notifies them by email. To change the caller's "
+        + "own vote, vote again with post_review_comment. Needs the right to remove votes: "
+        + "by default project owners and administrators. Returns the label and the account "
+        + "number whose vote was removed.";
   }
 
   @Override
