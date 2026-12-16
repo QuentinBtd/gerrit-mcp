@@ -36,8 +36,9 @@ final class ApplyFix implements Tool {
         + "must be the current patch set. Ranges of one file must not overlap. Gerrit "
         + "rewrites each file it touches as UTF-8: do not use this on a file in another "
         + "encoding. A change edit is the caller's own unpublished draft of a new patch "
-        + "set: other users do not see it until publish_edit, save those allowed to read "
-        + "private changes. Returns the edit as an EditInfo JSON entity.";
+        + "set: Gerrit does not show it to other users until publish_edit, but it is not "
+        + "secret: users who may view private changes, or who can read every ref of the "
+        + "project, can fetch it with git. Returns the edit as an EditInfo JSON entity.";
   }
 
   @Override

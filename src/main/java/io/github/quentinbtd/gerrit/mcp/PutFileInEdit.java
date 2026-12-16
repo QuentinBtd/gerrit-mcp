@@ -30,9 +30,10 @@ final class PutFileInEdit implements Tool {
     return "Writes the whole content of one text file in the caller's change edit on an open "
         + "change, creating the edit and the file when they do not exist. A path below an "
         + "existing file replaces that file by a directory. A change edit is the caller's "
-        + "own unpublished draft of a new patch set: other users do not see it until "
-        + "publish_edit, save those allowed to read private changes. Needs the right to add "
-        + "patch sets to the change. Returns the path that was written.";
+        + "own unpublished draft of a new patch set: Gerrit does not show it to other users "
+        + "until publish_edit, but it is not secret: users who may view private changes, or "
+        + "who can read every ref of the project, can fetch it with git. Needs the right to "
+        + "add patch sets to the change. Returns the path that was written.";
   }
 
   @Override

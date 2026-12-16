@@ -28,9 +28,11 @@ final class GetChangeEdit implements Tool {
         + "one, and \"edit\" holds it as an EditInfo JSON entity: the commit of the edit, the "
         + "patch set it is based on (\"base_patch_set_number\") and the \"files\" it changes "
         + "compared with that patch set, deletions included (status \"D\"). A change edit is "
-        + "the caller's own unpublished draft of a new patch set: other users do not see it "
-        + "until publish_edit, save those allowed to read private changes. Read it before "
-        + "publish_edit: the edit may hold changes made earlier in the Gerrit UI.";
+        + "the caller's own unpublished draft of a new patch set: Gerrit does not show it "
+        + "to other users until publish_edit, but it is not secret: users who may view "
+        + "private changes, or who can read every ref of the project, can fetch it with "
+        + "git. Read it before publish_edit: the edit may hold changes made earlier in the "
+        + "Gerrit UI.";
   }
 
   @Override
