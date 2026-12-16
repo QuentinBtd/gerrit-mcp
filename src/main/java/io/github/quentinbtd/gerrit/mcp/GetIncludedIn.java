@@ -20,9 +20,11 @@ final class GetIncludedIn implements Tool {
 
   @Override
   public String description() {
-    return "Lists the branches and tags that contain a merged change, as an IncludedInInfo "
-        + "JSON entity (\"branches\", \"tags\"): tells which releases have it. Both are empty "
-        + "for a change that is not merged.";
+    return "Lists the branches and tags that contain the commit of the current patch set of "
+        + "a change, as an IncludedInInfo JSON entity (\"branches\", \"tags\"): for a merged "
+        + "change, tells which releases have it. Whether the change is merged is its "
+        + "status, not this list: a branch can be created from the commit of an open "
+        + "change.";
   }
 
   @Override

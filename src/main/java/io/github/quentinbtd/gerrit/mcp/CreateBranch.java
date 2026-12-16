@@ -3,6 +3,7 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.projects.BranchInput;
 import com.google.gerrit.extensions.api.projects.ProjectApi;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -49,6 +50,13 @@ final class CreateBranch implements Tool {
     ProjectApi project = Lookup.project(gApi, args);
     BranchInput input = new BranchInput();
     input.revision = Lookup.commit(project, args);
-    return project.branch(args.get("branch").getAsString()).create(input).get();
+    try {
+      return project.branch(args.get("branch").getAsString()).create(input).get();
+    } catch (ResourceConflictException e) {
+      // Gerrit's message names the branches in the way, hidden ones included.
+      throw new ResourceConflictException(
+          "the branch exists, or its name is the start or the continuation of another"
+              + " branch's name");
+    }
   }
 }

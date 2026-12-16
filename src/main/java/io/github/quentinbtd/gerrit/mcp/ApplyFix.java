@@ -1,10 +1,12 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.client.Comment;
 import com.google.gerrit.extensions.common.ApplyProvidedFixInput;
 import com.google.gerrit.extensions.common.FixReplacementInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -95,6 +97,12 @@ final class ApplyFix implements Tool {
     if (input.fixReplacementInfos.isEmpty()) {
       throw new BadRequestException("\"replacements\" must not be empty");
     }
-    return PostReviewComment.reviewed(gApi, args).applyFix(input);
+    RevisionApi revision = PostReviewComment.reviewed(gApi, args);
+    // Gerrit checks this itself only when it creates the edit, not when one exists.
+    if (!revision.commit(false).commit.equals(Lookup.change(gApi, args).get().currentRevision)) {
+      throw new ResourceConflictException(
+          "\"revision\" is not the current patch set of the change");
+    }
+    return revision.applyFix(input);
   }
 }

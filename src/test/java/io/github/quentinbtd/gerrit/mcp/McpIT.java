@@ -2020,6 +2020,10 @@ public class McpIT extends LightweightPluginDaemonTest {
     put.addProperty("file_path", "/COMMIT_MSG");
     assertThat(text(toolResult(adminRestSession, "put_file_in_edit", put)))
         .startsWith("Bad request: ");
+    // A file in place of a directory would delete all the directory holds.
+    put.addProperty("file_path", "dir");
+    assertThat(text(toolResult(adminRestSession, "put_file_in_edit", put)))
+        .isEqualTo("Conflict: \"dir\" is a directory");
     JsonObject delete = change.deepCopy();
     delete.addProperty("file_path", "c.txt");
     assertThat(toolText(adminRestSession, "delete_file_in_edit", delete))
@@ -2054,7 +2058,8 @@ public class McpIT extends LightweightPluginDaemonTest {
         .isEqualTo("{\"exists\":false}");
     assertThat(gApi.changes().id(number).get().revisions).hasSize(1);
 
-    assertThat(toolText(adminRestSession, "publish_edit", change)).isEqualTo("{\"patch_set\":2}");
+    assertThat(toolText(adminRestSession, "publish_edit", change))
+        .isEqualTo("{\"published\":true}");
     Map<String, FileInfo> files = gApi.changes().id(number).current().files();
     assertThat(files.keySet()).containsExactly("/COMMIT_MSG", "a.txt", "dir/b.txt", "empty.txt");
     assertThat(gApi.changes().id(number).current().file("a.txt").content().asString())
@@ -2063,6 +2068,9 @@ public class McpIT extends LightweightPluginDaemonTest {
         .isEqualTo("B\n");
     assertThat(toolText(adminRestSession, "get_change_edit", change))
         .isEqualTo("{\"exists\":false}");
+
+    // Patch set 1 is no longer the one to fix.
+    assertThat(text(toolResult(adminRestSession, "apply_fix", fix))).startsWith("Conflict: ");
 
     put.addProperty("file_path", "a.txt");
     put.addProperty("content", "discarded\n");
@@ -2211,6 +2219,17 @@ public class McpIT extends LightweightPluginDaemonTest {
         .isEqualTo("refs/heads/stable-2");
     assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
         .startsWith("Conflict: ");
+
+    // Without a revision, from the branch HEAD points to, even when a tag has its name.
+    gApi.projects().name(project.get()).tag("master").create(new TagInput());
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Newer", ImmutableMap.of("newer.txt", "newer\n"))
+        .to("refs/heads/master")
+        .assertOkStatus();
+    branch.addProperty("branch", "from-head");
+    assertThat(
+            json(toolText(adminRestSession, "create_branch", branch)).get("revision").getAsString())
+        .isEqualTo(gApi.projects().name(project.get()).branch("master").get().revision);
 
     JsonObject tag = new JsonObject();
     tag.addProperty("project", project.get());

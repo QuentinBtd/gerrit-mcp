@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 /** Resolves the change_id and revision arguments shared by the tools. */
 final class Lookup {
+  private static final String SHA_1 = "[0-9a-f]{40}";
   private static final Pattern PROJECT_AND_NUMBER = Pattern.compile("([^~]+)~([0-9]+)");
 
   static final String CHANGE_ID_DESCRIPTION =
@@ -104,23 +105,31 @@ final class Lookup {
    */
   static String commit(ProjectApi project, JsonObject args) throws ResourceNotFoundException {
     String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
+    String commit = null;
     try {
-      return project.branch(revision).get().revision;
+      // HEAD by the branch it points to: as a branch, Gerrit gives that name, not a commit.
+      commit = project.branch(args.has("revision") ? revision : project.head()).get().revision;
     } catch (RestApiException e) {
       // Not a visible branch.
     }
     try {
-      TagInfo tag = project.tag(revision).get();
-      return tag.object != null ? tag.object : tag.revision;
+      if (commit == null) {
+        TagInfo tag = project.tag(revision).get();
+        commit = tag.object != null ? tag.object : tag.revision;
+      }
     } catch (RestApiException e) {
       // Not a visible tag.
     }
     try {
-      if (revision.matches("[0-9a-f]{40}")) {
-        return project.commit(revision).get().commit;
+      if (commit == null && revision.matches(SHA_1)) {
+        commit = project.commit(revision).get().commit;
       }
     } catch (RestApiException e) {
       // Not a visible commit.
+    }
+    // Only a commit goes on to Gerrit: it would resolve a name again, to a tag before a branch.
+    if (commit != null && commit.matches(SHA_1)) {
+      return commit;
     }
     throw new ResourceNotFoundException(
         "no visible branch, tag or commit \"" + revision + "\" (a commit by its full SHA-1)");

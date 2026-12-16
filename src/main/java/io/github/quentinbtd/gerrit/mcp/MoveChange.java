@@ -3,6 +3,7 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.MoveInput;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -23,9 +24,9 @@ final class MoveChange implements Tool {
   @Override
   public String description() {
     return "Moves an open change to another destination branch of its project, keeping its "
-        + "patch sets. Gerrit removes the votes of the change, save the vetoes (the lowest "
-        + "value of a label). Needs the right to abandon the change and to upload to the "
-        + "new branch. Returns the new branch.";
+        + "patch sets. Gerrit removes the votes of the change; only the lowest vote of a "
+        + "label that blocks submission by its own function is kept. Needs the right to "
+        + "abandon the change and to upload to the new branch. Returns the new branch.";
   }
 
   @Override
@@ -55,7 +56,16 @@ final class MoveChange implements Tool {
     if (args.has("message")) {
       input.message = args.get("message").getAsString();
     }
-    change.move(input);
+    try {
+      change.move(input);
+    } catch (ResourceConflictException e) {
+      // Gerrit's message can tell of a change on that branch that the caller cannot see.
+      throw new ResourceConflictException(
+          "the change cannot be moved to "
+              + branch
+              + ": it is closed, already on that branch, a merge commit, or a change with"
+              + " the same Change-Id exists there");
+    }
 
     JsonObject result = new JsonObject();
     result.addProperty("branch", branch);
