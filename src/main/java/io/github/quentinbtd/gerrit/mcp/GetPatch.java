@@ -28,8 +28,9 @@ final class GetPatch implements Tool {
     return "Returns one revision (patch set) of a change as a single patch in \"git "
         + "format-patch\" form, as plain text: the commit message followed by the diff of "
         + "every file against the parent commit. Binary files appear as \"Binary files "
-        + "differ\". For one file, or a diff between two patch sets, use get_file_diff. Long "
-        + "patches are cut and end with a \"[truncated: ...]\" line.";
+        + "differ\". Gerrit refuses a merge commit and a commit without a parent. For one "
+        + "file, or a diff between two patch sets, use get_file_diff. Long patches are cut "
+        + "and end with a \"[truncated: ...]\" line.";
   }
 
   @Override

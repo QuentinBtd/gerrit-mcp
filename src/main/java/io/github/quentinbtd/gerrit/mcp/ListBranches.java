@@ -25,8 +25,9 @@ final class ListBranches implements Tool {
   public String description() {
     return "Lists the branches of a project that the caller can see, as BranchInfo JSON "
         + "entities: \"ref\" (\"refs/heads/master\") and \"revision\", the SHA-1 of its tip. HEAD "
-        + "is listed first when the caller can see it. Long lists are paged: \"truncated\" "
-        + "and \"next_start\" say when branches remain.";
+        + "is listed first when the caller can see it, with the name of the branch it "
+        + "points to as its \"revision\". Long lists are paged: \"truncated\" and \"next_start\" "
+        + "say when branches remain.";
   }
 
   @Override

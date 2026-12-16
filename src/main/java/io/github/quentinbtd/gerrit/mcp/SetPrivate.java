@@ -21,9 +21,9 @@ final class SetPrivate implements Tool {
   @Override
   public String description() {
     return "Marks a change as private, or makes a private change public again. A private "
-        + "change is visible to its owner, its reviewers and the users who may view private "
-        + "changes only; making it public shows it, with its whole history, to everyone who "
-        + "can read the project. Returns the new state.";
+        + "change stays visible to its owner, its reviewers and CCs, and the users who may "
+        + "view private changes; making it public shows it, with its whole history, to "
+        + "everyone who can read its destination branch. Returns the new state.";
   }
 
   @Override

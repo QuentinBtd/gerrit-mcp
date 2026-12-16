@@ -2,8 +2,11 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.CherryPickInput;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceConflictException;
+import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -26,11 +29,12 @@ final class CherryPickChange implements Tool {
     return "Cherry-picks one revision (patch set) of a change onto another branch of the "
         + "same project: creates a new open change there, owned by the caller, or a new "
         + "patch set when an open change with the same Change-Id already exists on that "
-        + "branch. Gerrit notifies as for any new change. The new change is not private and "
-        + "a private change is refused: its content would become visible to everyone who "
-        + "reads the destination branch. Fails on a conflict. Needs the right to upload "
-        + "changes for review on the destination branch. Returns the resulting change as a "
-        + "ChangeInfo JSON entity.";
+        + "branch; that change then also takes the work-in-progress state of the source "
+        + "and, when the source has a topic, the topic \"<topic>-<branch>\". Gerrit notifies "
+        + "as for any new change. The new change is not private and a private change is "
+        + "refused: its content would become visible to everyone who reads the destination "
+        + "branch. Fails on a conflict. Needs the right to upload changes for review on the "
+        + "destination branch. Returns the resulting change as a ChangeInfo JSON entity.";
   }
 
   @Override
@@ -66,6 +70,20 @@ final class CherryPickChange implements Tool {
       CreateChange.checkMessage("message", args.get("message").getAsString());
       input.message = args.get("message").getAsString();
     }
-    return Lookup.revision(gApi, args).cherryPickAsInfo(input);
+    RevisionApi revision = Lookup.revision(gApi, args);
+    // Gerrit also takes the caller's unpublished change edit for a revision.
+    if (!source.revisions.containsKey(revision.commit(false).commit)) {
+      throw new ResourceNotFoundException("the change has no such published revision");
+    }
+    try {
+      return revision.cherryPickAsInfo(input);
+    } catch (BadRequestException | ResourceConflictException e) {
+      // That message gives the number and status of a change the caller may not see.
+      if (e.getMessage().contains("existing change")) {
+        throw new ResourceConflictException(
+            "a closed change with the same Change-Id exists on " + input.destination);
+      }
+      throw e;
+    }
   }
 }

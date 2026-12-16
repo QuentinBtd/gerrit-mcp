@@ -5,10 +5,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.google.gerrit.common.RawInputUtil;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
+import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import java.util.List;
 
 final class PutFileInEdit implements Tool {
   private final GerritApi gApi;
@@ -54,11 +56,19 @@ final class PutFileInEdit implements Tool {
   public Object call(JsonObject args) throws RestApiException {
     String path = GetFileContent.path(args);
     ChangeApi change = Lookup.change(gApi, args);
-    // Gerrit would replace the directory, and delete all it holds, without a word.
-    for (String file : change.current().queryFiles(path + "/")) {
+    // Gerrit would replace a directory, and delete all it holds, without a word. Looked for
+    // in the edit when there is one: it may hold files that no patch set has.
+    RevisionApi tree = change.edit().get().isPresent() ? change.revision("edit") : change.current();
+    List<String> below = tree.queryFiles(path + "/");
+    for (String file : below) {
       if (file.startsWith(path + "/")) {
         throw new ResourceConflictException("\"" + path + "\" is a directory");
       }
+    }
+    // Gerrit returns that many paths at most: beyond, a directory could go unseen.
+    if (below.size() >= 20) {
+      throw new ResourceConflictException(
+          "cannot tell whether \"" + path + "\" is a directory; write this file with git");
     }
     change
         .edit()

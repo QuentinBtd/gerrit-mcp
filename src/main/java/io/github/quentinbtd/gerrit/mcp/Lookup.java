@@ -113,7 +113,8 @@ final class Lookup {
       // Not a visible branch.
     }
     try {
-      if (commit == null) {
+      // A tag or a commit only when the caller names one: never in place of HEAD.
+      if (commit == null && args.has("revision")) {
         TagInfo tag = project.tag(revision).get();
         commit = tag.object != null ? tag.object : tag.revision;
       }
@@ -121,7 +122,7 @@ final class Lookup {
       // Not a visible tag.
     }
     try {
-      if (commit == null && revision.matches(SHA_1)) {
+      if (commit == null && args.has("revision") && revision.matches(SHA_1)) {
         commit = project.commit(revision).get().commit;
       }
     } catch (RestApiException e) {

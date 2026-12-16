@@ -21,11 +21,12 @@ final class SetCommitMessage implements Tool {
   @Override
   public String description() {
     return "Replaces the commit message of an open change, which creates a new patch set "
-        + "with the same content and notifies the owner, reviewers and watchers by email. "
-        + "Keep the \"Change-Id:\" footer of the current message (get_commit_message) "
-        + "unchanged as the last paragraph: Gerrit refuses a message without it where the "
-        + "project requires one. Needs the right to add patch sets to the change. Gerrit "
-        + "may tidy the message: read it back with get_commit_message.";
+        + "with the same content and notifies the owner, reviewers and watchers by email "
+        + "(its owner only for a work-in-progress change). Keep the \"Change-Id:\" footer of "
+        + "the current message (get_commit_message) unchanged as the last paragraph: Gerrit "
+        + "refuses a message without it where the project requires one. Needs the right to "
+        + "add patch sets to the change. Gerrit may tidy the message: read it back with "
+        + "get_commit_message.";
   }
 
   @Override

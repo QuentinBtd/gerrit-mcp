@@ -2024,6 +2024,13 @@ public class McpIT extends LightweightPluginDaemonTest {
     put.addProperty("file_path", "dir");
     assertThat(text(toolResult(adminRestSession, "put_file_in_edit", put)))
         .isEqualTo("Conflict: \"dir\" is a directory");
+    // Nor in place of a directory that only the edit has.
+    put.addProperty("file_path", "fresh/only-in-edit.txt");
+    toolText(adminRestSession, "put_file_in_edit", put);
+    put.addProperty("file_path", "fresh");
+    assertThat(text(toolResult(adminRestSession, "put_file_in_edit", put)))
+        .isEqualTo("Conflict: \"fresh\" is a directory");
+    delete("fresh/only-in-edit.txt", change);
     JsonObject delete = change.deepCopy();
     delete.addProperty("file_path", "c.txt");
     assertThat(toolText(adminRestSession, "delete_file_in_edit", delete))
@@ -2125,6 +2132,15 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
         .startsWith("Bad request: ");
     pick.remove("message");
+    // The caller's unpublished edit is not a revision to cherry-pick.
+    gApi.changes().id(number).edit().modifyFile("draft.txt", RawInputUtil.create("unfinished"));
+    for (String edit : new String[] {"edit", "0"}) {
+      pick.addProperty("revision", edit);
+      assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
+          .startsWith("Not found: ");
+    }
+    pick.remove("revision");
+    gApi.changes().id(number).edit().delete();
     // The cherry-pick of a private change would be public.
     gApi.changes().id(number).setPrivate(true);
     assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
@@ -2433,6 +2449,12 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject result = toolResult(session, name, args);
     assertThat(result.get("isError").getAsBoolean()).isFalse();
     return text(result);
+  }
+
+  private void delete(String path, JsonObject change) throws Exception {
+    JsonObject args = change.deepCopy();
+    args.addProperty("file_path", path);
+    toolText(adminRestSession, "delete_file_in_edit", args);
   }
 
   private static JsonObject json(String text) {

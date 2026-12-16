@@ -1,9 +1,12 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.groups.GroupApi;
 import com.google.gerrit.extensions.common.AccountInfo;
+import com.google.gerrit.extensions.common.GroupInfo;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
+import com.google.gerrit.extensions.restapi.Url;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import java.util.List;
@@ -56,7 +59,13 @@ final class GetGroupMembers implements Tool {
 
   private List<AccountInfo> members(String group) throws RestApiException {
     try {
-      return gApi.groups().id(group).members();
+      GroupApi api = gApi.groups().id(group);
+      GroupInfo info = api.get();
+      // Gerrit also reads digits as an old group number, before it tries them as a name.
+      if (!group.equals(info.name) && !group.equals(Url.decode(info.id))) {
+        throw new ResourceNotFoundException(group);
+      }
+      return api.members();
     } catch (ResourceNotFoundException e) {
       // Gerrit words a hidden group and a missing one differently.
       throw new ResourceNotFoundException("no visible group \"" + group + "\"");
