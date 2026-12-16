@@ -26,8 +26,11 @@ final class DeleteComment implements Tool {
   public String description() {
     return "Deletes the text of one published comment of a change for everyone and for good: "
         + "Gerrit keeps the comment in place with a note saying that it was removed and "
-        + "why, for instance after a secret was posted. Needs the right to administrate the "
-        + "server. Returns the comment as it reads now, as a CommentInfo JSON entity.";
+        + "why, for instance after a secret was posted. Copies already sent by email "
+        + "remain. Gerrit also marks the comment resolved, which can lift what blocked "
+        + "submission: post a new unresolved comment when the concern still stands. Needs "
+        + "the right to administrate the server. Returns the comment as it reads now, as a "
+        + "CommentInfo JSON entity.";
   }
 
   @Override

@@ -6,6 +6,7 @@ import com.google.gerrit.extensions.api.changes.RevisionApi;
 import com.google.gerrit.extensions.api.projects.BranchInfo;
 import com.google.gerrit.extensions.api.projects.ProjectApi;
 import com.google.gerrit.extensions.api.projects.TagInfo;
+import com.google.gerrit.extensions.restapi.AuthException;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -108,7 +109,7 @@ final class Lookup {
    * access check, which tells a hidden ref from a missing one, and lets a tag publish a commit its
    * author cannot read.
    */
-  static String commit(ProjectApi project, JsonObject args) throws ResourceNotFoundException {
+  static String commit(ProjectApi project, JsonObject args) throws RestApiException {
     String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
     // "HEAD" said or not is the HEAD of the project, never a tag of that name.
     boolean named = !revision.equals("HEAD");
@@ -126,8 +127,9 @@ final class Lookup {
           commit = branch.revision;
         }
       }
-    } catch (RestApiException e) {
-      // Not visible as that.
+    } catch (ResourceNotFoundException | AuthException e) {
+      // Not visible as that. Any other failure goes up: a tag must not stand in for a branch
+      // that could not be read.
     }
     try {
       // A tag when the caller names one, or a short name that is no branch: never in place of
