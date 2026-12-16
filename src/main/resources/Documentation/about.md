@@ -4,9 +4,10 @@ with nothing to install on the user's machine.
 ## What users get
 
 - An MCP endpoint at `/a/plugins/@PLUGIN@/mcp` (Streamable HTTP transport, stateless).
-- Tools to search changes and read their details, files, diffs, comments and relation chain.
+- Tools to search changes and read their details, files, diffs, comments and relation chain,
+  and to browse projects, branches, accounts and groups.
 - Optionally, when the administrator enables them (see [configuration](config.md)), tools to
-  review: comment, vote, add a reviewer, set the topic, hashtags and work-in-progress state.
+  act on changes: comment, vote, edit files, rebase, submit, abandon, delete and more.
 - Every tool runs as the authenticated user through the Gerrit API: project visibility and
   ACLs apply exactly as in the web UI.
 

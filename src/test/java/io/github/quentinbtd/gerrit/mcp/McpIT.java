@@ -18,6 +18,7 @@ import com.google.gerrit.acceptance.testsuite.project.ProjectOperations;
 import com.google.gerrit.common.RawInputUtil;
 import com.google.gerrit.entities.Permission;
 import com.google.gerrit.entities.Project;
+import com.google.gerrit.extensions.api.changes.AttentionSetInput;
 import com.google.gerrit.extensions.api.changes.DraftInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput;
 import com.google.gerrit.extensions.api.changes.ReviewInput.CommentInput;
@@ -31,6 +32,7 @@ import com.google.gerrit.extensions.client.Side;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.ChangeInput;
 import com.google.gerrit.extensions.common.CommentInfo;
+import com.google.gerrit.extensions.common.FileInfo;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -38,6 +40,7 @@ import com.google.gson.JsonParser;
 import com.google.inject.Inject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.apache.http.client.fluent.Request;
 import org.apache.http.entity.ContentType;
 import org.apache.http.message.BasicHeader;
@@ -86,7 +89,29 @@ public class McpIT extends LightweightPluginDaemonTest {
           "revert_change",
           "revert_submission",
           "delete_draft_comment",
-          "delete_draft_comments");
+          "delete_draft_comments",
+          "put_file_in_edit",
+          "delete_file_in_edit",
+          "apply_fix",
+          "publish_edit",
+          "delete_change_edit",
+          "set_commit_message",
+          "rebase_change",
+          "cherry_pick_change",
+          "move_change",
+          "add_to_attention_set",
+          "remove_from_attention_set",
+          "set_private",
+          "mark_file_reviewed",
+          "star_change",
+          "create_branch",
+          "create_tag",
+          "submit_change",
+          "restore_change",
+          "delete_change",
+          "delete_vote",
+          "remove_reviewer",
+          "delete_comment");
 
   /** The revision tools that also require file_path. */
   private static final List<String> FILE_TOOLS =
@@ -313,7 +338,8 @@ public class McpIT extends LightweightPluginDaemonTest {
             "list_groups",
             "get_group_members",
             "get_project_config",
-            "get_server_info")
+            "get_server_info",
+            "get_change_edit")
         .inOrder();
   }
 
@@ -1959,6 +1985,324 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(server.get("gerrit_version").getAsString()).isNotEmpty();
     assertThat(server.get("write_tools").getAsBoolean()).isFalse();
     assertThat(server.get("max_results").getAsInt()).isEqualTo(50);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void changeEditIsWrittenAndPublished() throws Exception {
+    grantUseMcp();
+    String number = pushChange();
+    JsonObject change = new JsonObject();
+    change.addProperty("change_id", project.get() + "~" + number);
+    assertThat(toolText(adminRestSession, "get_change_edit", change))
+        .isEqualTo("{\"exists\":false}");
+    assertThat(text(toolResult(adminRestSession, "publish_edit", change)))
+        .isEqualTo("Not found: you have no change edit on this change");
+    assertThat(text(toolResult(adminRestSession, "delete_change_edit", change)))
+        .isEqualTo("Not found: you have no change edit on this change");
+
+    JsonObject put = change.deepCopy();
+    put.addProperty("file_path", "a.txt");
+    put.addProperty("content", "one\ntwo\nthree\n");
+    assertThat(toolText(adminRestSession, "put_file_in_edit", put))
+        .isEqualTo("{\"written\":\"a.txt\"}");
+    put.addProperty("file_path", "empty.txt");
+    put.addProperty("content", "");
+    assertThat(toolText(adminRestSession, "put_file_in_edit", put))
+        .isEqualTo("{\"written\":\"empty.txt\"}");
+    put.addProperty("file_path", "/COMMIT_MSG");
+    assertThat(text(toolResult(adminRestSession, "put_file_in_edit", put)))
+        .startsWith("Bad request: ");
+    JsonObject delete = change.deepCopy();
+    delete.addProperty("file_path", "c.txt");
+    assertThat(toolText(adminRestSession, "delete_file_in_edit", delete))
+        .isEqualTo("{\"deleted\":\"c.txt\"}");
+
+    JsonObject replacement = new JsonObject();
+    replacement.addProperty("file_path", "dir/b.txt");
+    replacement.addProperty("start_line", 1);
+    replacement.addProperty("start_character", 0);
+    replacement.addProperty("end_line", 1);
+    replacement.addProperty("end_character", 1);
+    replacement.addProperty("replacement", "B");
+    JsonArray replacements = new JsonArray();
+    replacements.add(replacement);
+    JsonObject fix = change.deepCopy();
+    fix.add("replacements", replacements);
+    fix.addProperty("revision", "current");
+    assertThat(text(toolResult(adminRestSession, "apply_fix", fix))).startsWith("Bad request: ");
+    fix.addProperty("revision", "1");
+    assertThat(json(toolText(adminRestSession, "apply_fix", fix)).has("commit")).isTrue();
+
+    JsonObject edit =
+        json(toolText(adminRestSession, "get_change_edit", change)).getAsJsonObject("edit");
+    assertThat(edit.get("base_patch_set_number").getAsInt()).isEqualTo(1);
+    // Like the files of a patch set: c.txt, added by the change and deleted by the edit, is gone.
+    assertThat(edit.getAsJsonObject("files").keySet())
+        .containsExactly("/COMMIT_MSG", "a.txt", "dir/b.txt", "empty.txt");
+    // An edit belongs to its author: another user has none on this change.
+    assertThat(toolText(userRestSession, "get_change_edit", change))
+        .isEqualTo("{\"exists\":false}");
+    assertThat(gApi.changes().id(number).get().revisions).hasSize(1);
+
+    assertThat(toolText(adminRestSession, "publish_edit", change)).isEqualTo("{\"patch_set\":2}");
+    Map<String, FileInfo> files = gApi.changes().id(number).current().files();
+    assertThat(files.keySet()).containsExactly("/COMMIT_MSG", "a.txt", "dir/b.txt", "empty.txt");
+    assertThat(gApi.changes().id(number).current().file("a.txt").content().asString())
+        .isEqualTo("one\ntwo\nthree\n");
+    assertThat(gApi.changes().id(number).current().file("dir/b.txt").content().asString())
+        .isEqualTo("B\n");
+    assertThat(toolText(adminRestSession, "get_change_edit", change))
+        .isEqualTo("{\"exists\":false}");
+
+    put.addProperty("file_path", "a.txt");
+    put.addProperty("content", "discarded\n");
+    toolText(adminRestSession, "put_file_in_edit", put);
+    assertThat(toolText(adminRestSession, "delete_change_edit", change))
+        .isEqualTo("{\"deleted\":true}");
+    assertThat(gApi.changes().id(number).edit().get().isPresent()).isFalse();
+    assertThat(gApi.changes().id(number).get().revisions).hasSize(2);
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void messageRebaseCherryPickAndMove() throws Exception {
+    String number = pushChange();
+    ChangeInfo pushed = gApi.changes().id(number).get();
+    JsonObject change = new JsonObject();
+    change.addProperty("change_id", project.get() + "~" + number);
+
+    JsonObject message = change.deepCopy();
+    message.addProperty("message", "A better subject\n\nChange-Id: " + pushed.changeId + "\n");
+    assertThat(
+            json(toolText(adminRestSession, "set_commit_message", message))
+                .get("message")
+                .getAsString())
+        .isEqualTo("A better subject\n\nChange-Id: " + pushed.changeId + "\n");
+    assertThat(gApi.changes().id(number).get().subject).isEqualTo("A better subject");
+    message.addProperty("message", "Without the footer");
+    assertThat(
+            toolResult(adminRestSession, "set_commit_message", message)
+                .get("isError")
+                .getAsBoolean())
+        .isTrue();
+
+    // The branch moves on: the change can be rebased.
+    testRepo.reset("origin/master");
+    pushFactory
+        .create(admin.newIdent(), testRepo, "Ahead", ImmutableMap.of("ahead.txt", "ahead\n"))
+        .to("refs/heads/master")
+        .assertOkStatus();
+    JsonObject rebase = change.deepCopy();
+    rebase.addProperty("base", number);
+    assertThat(text(toolResult(adminRestSession, "rebase_change", rebase)))
+        .startsWith("Bad request: ");
+    rebase.remove("base");
+    assertThat(json(toolText(adminRestSession, "rebase_change", rebase)).get("_number").getAsInt())
+        .isEqualTo(Integer.parseInt(number));
+    assertThat(gApi.changes().id(number).get().revisions).hasSize(3);
+    assertThat(text(toolResult(adminRestSession, "rebase_change", rebase)))
+        .startsWith("Conflict: ");
+
+    gApi.projects().name(project.get()).branch("stable").create(new BranchInput());
+    JsonObject pick = change.deepCopy();
+    pick.addProperty("destination", "stable");
+    pick.addProperty("message", "Picked\n\nChange-Id: I0000000000000000000000000000000000000000");
+    assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
+        .startsWith("Bad request: ");
+    pick.remove("message");
+    JsonObject picked = json(toolText(adminRestSession, "cherry_pick_change", pick));
+    assertThat(picked.get("branch").getAsString()).isEqualTo("stable");
+    assertThat(picked.get("_number").getAsInt()).isNotEqualTo(Integer.parseInt(number));
+
+    JsonObject move = change.deepCopy();
+    move.addProperty("destination", "no-such-branch");
+    assertThat(toolResult(adminRestSession, "move_change", move).get("isError").getAsBoolean())
+        .isTrue();
+    String other = pushChange();
+    gApi.projects().name(project.get()).branch("other").create(new BranchInput());
+    move.addProperty("change_id", project.get() + "~" + other);
+    move.addProperty("destination", "other");
+    assertThat(toolText(adminRestSession, "move_change", move)).isEqualTo("{\"branch\":\"other\"}");
+    assertThat(gApi.changes().id(other).get().branch).isEqualTo("other");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void attentionPrivacyReviewedMarkAndStar() throws Exception {
+    String number = pushChange();
+    JsonObject change = new JsonObject();
+    change.addProperty("change_id", project.get() + "~" + number);
+
+    JsonObject attention = change.deepCopy();
+    attention.addProperty("user", user.fullName());
+    attention.addProperty("reason", "Your turn");
+    assertThat(text(toolResult(adminRestSession, "add_to_attention_set", attention)))
+        .startsWith("Not found: ");
+    attention.addProperty("user", user.username());
+    // Not someone of the change yet.
+    assertThat(text(toolResult(adminRestSession, "add_to_attention_set", attention)))
+        .startsWith("Bad request: ");
+    gApi.changes().id(number).addReviewer(user.email());
+    gApi.changes().id(number).attention(user.email()).remove(new AttentionSetInput("reset"));
+    assertThat(
+            json(toolText(adminRestSession, "add_to_attention_set", attention))
+                .get("_account_id")
+                .getAsInt())
+        .isEqualTo(user.id().get());
+    assertThat(gApi.changes().id(number).get().attentionSet).containsKey(user.id().get());
+    assertThat(toolText(adminRestSession, "remove_from_attention_set", attention))
+        .isEqualTo("{\"removed\":\"" + user.id().get() + "\"}");
+    assertThat(gApi.changes().id(number).get().attentionSet).isEmpty();
+
+    JsonObject privacy = change.deepCopy();
+    privacy.addProperty("private", true);
+    assertThat(toolText(adminRestSession, "set_private", privacy)).isEqualTo("{\"private\":true}");
+    assertThat(gApi.changes().id(number).get().isPrivate).isTrue();
+    privacy.addProperty("private", false);
+    assertThat(toolText(adminRestSession, "set_private", privacy)).isEqualTo("{\"private\":false}");
+    assertThat(gApi.changes().id(number).get().isPrivate).isNull();
+
+    JsonObject reviewed = change.deepCopy();
+    reviewed.addProperty("file_path", "a.txt");
+    reviewed.addProperty("reviewed", true);
+    assertThat(toolText(adminRestSession, "mark_file_reviewed", reviewed))
+        .isEqualTo("{\"reviewed\":true}");
+    assertThat(gApi.changes().id(number).current().reviewed()).containsExactly("a.txt");
+
+    JsonObject star = change.deepCopy();
+    star.addProperty("starred", true);
+    assertThat(toolText(adminRestSession, "star_change", star)).isEqualTo("{\"starred\":true}");
+    assertThat(gApi.changes().query("is:starred").get()).hasSize(1);
+    star.addProperty("starred", false);
+    assertThat(toolText(adminRestSession, "star_change", star)).isEqualTo("{\"starred\":false}");
+    assertThat(gApi.changes().query("is:starred").get()).isEmpty();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void branchesAndTagsAreCreated() throws Exception {
+    grantUseMcp();
+    JsonObject branch = new JsonObject();
+    branch.addProperty("project", project.get());
+    branch.addProperty("branch", "stable-2");
+    assertThat(text(toolResult(userRestSession, "create_branch", branch)))
+        .startsWith("Permission denied: ");
+    assertThat(json(toolText(adminRestSession, "create_branch", branch)).get("ref").getAsString())
+        .isEqualTo("refs/heads/stable-2");
+    assertThat(text(toolResult(adminRestSession, "create_branch", branch)))
+        .startsWith("Conflict: ");
+
+    JsonObject tag = new JsonObject();
+    tag.addProperty("project", project.get());
+    tag.addProperty("tag", "v2.0");
+    tag.addProperty("revision", "stable-2");
+    tag.addProperty("message", "Release 2.0");
+    assertThat(text(toolResult(userRestSession, "create_tag", tag)))
+        .startsWith("Permission denied: ");
+    JsonObject created = json(toolText(adminRestSession, "create_tag", tag));
+    assertThat(created.get("ref").getAsString()).isEqualTo("refs/tags/v2.0");
+    assertThat(created.get("message").getAsString()).isEqualTo("Release 2.0");
+
+    tag.addProperty("project", "no-such-project");
+    assertThat(text(toolResult(adminRestSession, "create_tag", tag)))
+        .isEqualTo("Not found: no visible project \"no-such-project\"");
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void changesAreSubmittedRestoredAndDeleted() throws Exception {
+    grantUseMcp();
+    String number = pushChange();
+    JsonObject submit = new JsonObject();
+    submit.addProperty("change_id", project.get() + "~" + number);
+    submit.addProperty("revision", "current");
+    assertThat(text(toolResult(adminRestSession, "submit_change", submit)))
+        .startsWith("Bad request: ");
+    submit.addProperty("revision", "1");
+    // Not approved yet.
+    assertThat(text(toolResult(adminRestSession, "submit_change", submit)))
+        .startsWith("Conflict: ");
+    gApi.changes().id(number).current().review(ReviewInput.approve());
+    assertThat(text(toolResult(userRestSession, "submit_change", submit)))
+        .startsWith("Permission denied: ");
+    assertThat(gApi.changes().id(number).get().status).isEqualTo(ChangeStatus.NEW);
+    assertThat(toolText(adminRestSession, "submit_change", submit))
+        .isEqualTo("{\"status\":\"MERGED\"}");
+    assertThat(gApi.changes().id(number).get().status).isEqualTo(ChangeStatus.MERGED);
+
+    testRepo.reset("origin/master");
+    String other = pushChange();
+    JsonObject change = new JsonObject();
+    change.addProperty("change_id", project.get() + "~" + other);
+    assertThat(text(toolResult(adminRestSession, "restore_change", change)))
+        .startsWith("Conflict: ");
+    gApi.changes().id(other).abandon();
+    assertThat(text(toolResult(userRestSession, "restore_change", change)))
+        .startsWith("Permission denied: ");
+    assertThat(toolText(adminRestSession, "restore_change", change))
+        .isEqualTo("{\"status\":\"NEW\"}");
+    assertThat(gApi.changes().id(other).get().status).isEqualTo(ChangeStatus.NEW);
+
+    assertThat(text(toolResult(userRestSession, "delete_change", change)))
+        .startsWith("Permission denied: ");
+    assertThat(toolText(adminRestSession, "delete_change", change))
+        .isEqualTo("{\"deleted\":\"" + project.get() + "~" + other + "\"}");
+    assertThat(gApi.changes().query("change:" + other).get()).isEmpty();
+    // A merged change stays.
+    change.addProperty("change_id", project.get() + "~" + number);
+    assertThat(toolResult(adminRestSession, "delete_change", change).get("isError").getAsBoolean())
+        .isTrue();
+  }
+
+  @Test
+  @GerritConfig(name = "plugin.mcp.writeTools", value = "true")
+  public void votesReviewersAndCommentsAreDeleted() throws Exception {
+    grantUseMcp();
+    String number = pushChange();
+    JsonObject change = new JsonObject();
+    change.addProperty("change_id", project.get() + "~" + number);
+    ReviewInput review = ReviewInput.approve();
+    CommentInput comment = new CommentInput();
+    comment.path = "a.txt";
+    comment.line = 1;
+    comment.message = "The password is hunter2";
+    review.comments = ImmutableMap.of("a.txt", List.of(comment));
+    gApi.changes().id(number).current().review(review);
+    gApi.changes().id(number).addReviewer(user.email());
+
+    JsonObject vote = change.deepCopy();
+    vote.addProperty("user", admin.username());
+    vote.addProperty("label", "Code-Review");
+    assertThat(text(toolResult(userRestSession, "delete_vote", vote)))
+        .startsWith("Permission denied: ");
+    assertThat(toolText(adminRestSession, "delete_vote", vote))
+        .isEqualTo("{\"label\":\"Code-Review\",\"user\":\"" + admin.id().get() + "\"}");
+    assertThat(gApi.changes().id(number).reviewer(admin.email()).votes().get("Code-Review"))
+        .isEqualTo((short) 0);
+
+    JsonObject reviewer = change.deepCopy();
+    reviewer.addProperty("user", user.email());
+    assertThat(toolText(adminRestSession, "remove_reviewer", reviewer))
+        .isEqualTo("{\"removed\":\"" + user.id().get() + "\"}");
+    assertThat(gApi.changes().id(number).reviewers().stream().map(r -> r._accountId).toList())
+        .doesNotContain(user.id().get());
+    assertThat(text(toolResult(adminRestSession, "remove_reviewer", reviewer)))
+        .startsWith("Not found: ");
+
+    String id = gApi.changes().id(number).commentsAsList().get(0).id;
+    JsonObject delete = change.deepCopy();
+    delete.addProperty("comment_id", id);
+    delete.addProperty("reason", "Leaked a secret");
+    assertThat(text(toolResult(userRestSession, "delete_comment", delete)))
+        .startsWith("Permission denied: ");
+    String removed = toolText(adminRestSession, "delete_comment", delete);
+    assertThat(removed).contains("Leaked a secret");
+    assertThat(removed).doesNotContain("hunter2");
+    assertThat(gApi.changes().id(number).commentsAsList().get(0).message).doesNotContain("hunter2");
+    delete.addProperty("comment_id", "no-such-comment");
+    assertThat(text(toolResult(adminRestSession, "delete_comment", delete)))
+        .startsWith("Not found: ");
   }
 
   @Test

@@ -25,7 +25,7 @@ final class DeleteDraftComment implements Tool {
   @Override
   public String description() {
     return "Deletes one of the caller's own draft comments on a change, on whatever revision it is."
-        + " The draft is gone for good; published comments cannot be deleted this way. Returns"
+        + " The draft is gone for good; for a published comment see delete_comment. Returns"
         + " the id of the deleted draft.";
   }
 

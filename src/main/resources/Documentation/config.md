@@ -16,8 +16,10 @@ Reloading the plugin is not enough.
 :   When `false`, the endpoint answers `404 Not Found` to every request. Default: `true`.
 
 `plugin.@PLUGIN@.writeTools`
-:   When `true`, the tools that change something (comment, vote, save, publish and delete draft comments, add
-    a reviewer, create, abandon and revert a change, set the topic, hashtags and work-in-progress state) are offered too.
+:   When `true`, the tools that change something are offered too: comment, vote, manage draft
+    comments, reviewers and the attention set, create, edit, rebase, cherry-pick, move, submit,
+    abandon, restore, revert and delete changes, create branches and tags, and remove a
+    published comment.
     They act as the calling user, within that user's Gerrit permissions. When `false`, they
     are not listed and calling one is refused. Default: `false`.
 

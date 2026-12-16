@@ -23,6 +23,11 @@ final class Schema {
     return this;
   }
 
+  /** A string that may be empty, like the content of a file. */
+  Schema text(String name, String description) {
+    return property(name, "string", description);
+  }
+
   /** A list of strings. */
   Schema strings(String name, String description) {
     property(name, "array", description);
@@ -108,7 +113,7 @@ final class Schema {
           if (!JsonRpc.isString(value)) {
             throw new BadRequestException("Argument " + name + " must be a string");
           }
-          if (empty(value)) {
+          if (property.has("minLength") && empty(value)) {
             throw new BadRequestException("Argument " + name + " must not be empty");
           }
           if (!wellFormed(value)) {

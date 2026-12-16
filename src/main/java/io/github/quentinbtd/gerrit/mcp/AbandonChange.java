@@ -24,8 +24,8 @@ final class AbandonChange implements Tool {
     return "Abandons an open change: it is closed without being merged, and Gerrit notifies its"
         + " owner, reviewers and watchers by email (its owner only for a work-in-progress change"
         + " whose \"has_review_started\" is false). Needs the right to abandon: change owners"
-        + " and project owners usually have it. An abandoned change can be restored in the"
-        + " Gerrit UI, not through these tools. Returns the new status.";
+        + " and project owners usually have it. restore_change undoes it. Returns the new"
+        + " status.";
   }
 
   @Override

@@ -12,6 +12,11 @@ import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 
 final class AddReviewer implements Tool {
+  static final String ACCOUNT_FORMS =
+      "an account number (\"1000042\"), a primary email address exactly as Gerrit shows it"
+          + " (\"jane@example.com\"), or a username. A full name is not accepted. A username"
+          + " made of digits or containing \"@\" is not either: use the account number.";
+
   private final GerritApi gApi;
 
   @Inject
@@ -42,12 +47,7 @@ final class AddReviewer implements Tool {
   public JsonObject inputSchema() {
     return new Schema()
         .string("change_id", Lookup.WRITE_CHANGE_ID_DESCRIPTION)
-        .string(
-            "reviewer",
-            "The user to add: an account number (\"1000042\"), a primary email address"
-                + " exactly as Gerrit shows it (\"jane@example.com\"), or a username. A full"
-                + " name is not accepted. A username made of digits or containing \"@\" is not"
-                + " either: use the account number.")
+        .string("reviewer", "The user to add: " + ACCOUNT_FORMS)
         .required("change_id", "reviewer")
         .build();
   }
@@ -55,30 +55,7 @@ final class AddReviewer implements Tool {
   @Override
   public Object call(JsonObject args) throws RestApiException {
     String reviewer = args.get("reviewer").getAsString();
-    // Resolved to one account first: given a name, Gerrit could pick a group instead and add,
-    // and give access to, all its members.
-    AccountInfo account;
-    try {
-      account = gApi.accounts().id(reviewer).get();
-    } catch (RestApiException e) {
-      throw notFound(reviewer);
-    }
-    String id = Integer.toString(account._accountId);
-    // Gerrit also matches full names and falls back to a search: only an exact identifier is
-    // sure to name the user the caller means. Its lookup order decides what a value can be:
-    // digits are an account number before a username, and a value with "@" would be taken as
-    // a username before an email address, so that one must be the email address, in its case.
-    boolean exact;
-    if (reviewer.contains("@")) {
-      exact = reviewer.equals(account.email);
-    } else if (reviewer.chars().allMatch(c -> c >= '0' && c <= '9')) {
-      exact = reviewer.equals(id);
-    } else {
-      exact = reviewer.equals(account.username);
-    }
-    if (!exact) {
-      throw notFound(reviewer);
-    }
+    String id = Integer.toString(account(gApi, reviewer)._accountId);
     // When the account cannot be added, Gerrit falls back to a group named like the number.
     if (groupExists(id)) {
       throw new ResourceConflictException(
@@ -92,6 +69,36 @@ final class AddReviewer implements Tool {
       throw new BadRequestException(result.error);
     }
     return result;
+  }
+
+  /**
+   * The one account that {@code reviewer} names exactly, by the forms of {@link #ACCOUNT_FORMS}.
+   */
+  static AccountInfo account(GerritApi gApi, String reviewer) throws ResourceNotFoundException {
+    // Resolved to one account first: given a name, Gerrit could pick a group instead and add,
+    // and give access to, all its members.
+    AccountInfo account;
+    try {
+      account = gApi.accounts().id(reviewer).get();
+    } catch (RestApiException e) {
+      throw notFound(reviewer);
+    }
+    // Gerrit also matches full names and falls back to a search: only an exact identifier is
+    // sure to name the user the caller means. Its lookup order decides what a value can be:
+    // digits are an account number before a username, and a value with "@" would be taken as
+    // a username before an email address, so that one must be the email address, in its case.
+    boolean exact;
+    if (reviewer.contains("@")) {
+      exact = reviewer.equals(account.email);
+    } else if (reviewer.chars().allMatch(c -> c >= '0' && c <= '9')) {
+      exact = reviewer.equals(Integer.toString(account._accountId));
+    } else {
+      exact = reviewer.equals(account.username);
+    }
+    if (!exact) {
+      throw notFound(reviewer);
+    }
+    return account;
   }
 
   private boolean groupExists(String name) throws RestApiException {
