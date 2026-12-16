@@ -30,8 +30,9 @@ final class ApplyFix implements Tool {
         + "and stores the result in the caller's change edit, creating it when it does not "
         + "exist: a way to change a few lines without sending whole files. The revision "
         + "must be the current patch set. Ranges of one file must not overlap. A change "
-        + "edit is the caller's own unpublished draft of a new patch set: nobody else sees "
-        + "it until publish_edit. Returns the edit as an EditInfo JSON entity.";
+        + "edit is the caller's own unpublished draft of a new patch set: other users do "
+        + "not see it until publish_edit, save those allowed to read private changes. "
+        + "Returns the edit as an EditInfo JSON entity.";
   }
 
   @Override

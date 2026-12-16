@@ -3,7 +3,9 @@ package io.github.quentinbtd.gerrit.mcp;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.RevisionApi;
+import com.google.gerrit.extensions.api.projects.BranchInfo;
 import com.google.gerrit.extensions.api.projects.ProjectApi;
+import com.google.gerrit.extensions.api.projects.TagInfo;
 import com.google.gerrit.extensions.restapi.BadRequestException;
 import com.google.gerrit.extensions.restapi.ResourceNotFoundException;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -79,6 +81,49 @@ final class Lookup {
     } catch (RestApiException e) {
       throw new ResourceNotFoundException("no visible project \"" + name + "\"");
     }
+  }
+
+  /**
+   * A branch of a project that the caller can see. A hidden branch answers like a missing one, and
+   * only a branch does: Gerrit itself would take any Git revision expression.
+   */
+  static BranchInfo branch(GerritApi gApi, String project, String branch)
+      throws ResourceNotFoundException {
+    try {
+      return gApi.projects().name(project).branch(branch).get();
+    } catch (RestApiException e) {
+      throw new ResourceNotFoundException("no visible branch \"" + branch + "\"");
+    }
+  }
+
+  /**
+   * The commit a new branch or tag starts from: the "revision" argument (HEAD without one) resolved
+   * to a branch, a tag or a commit that the caller can see. Gerrit itself resolves it before any
+   * access check, which tells a hidden ref from a missing one, and lets a tag publish a commit its
+   * author cannot read.
+   */
+  static String commit(ProjectApi project, JsonObject args) throws ResourceNotFoundException {
+    String revision = args.has("revision") ? args.get("revision").getAsString() : "HEAD";
+    try {
+      return project.branch(revision).get().revision;
+    } catch (RestApiException e) {
+      // Not a visible branch.
+    }
+    try {
+      TagInfo tag = project.tag(revision).get();
+      return tag.object != null ? tag.object : tag.revision;
+    } catch (RestApiException e) {
+      // Not a visible tag.
+    }
+    try {
+      if (revision.matches("[0-9a-f]{40}")) {
+        return project.commit(revision).get().commit;
+      }
+    } catch (RestApiException e) {
+      // Not a visible commit.
+    }
+    throw new ResourceNotFoundException(
+        "no visible branch, tag or commit \"" + revision + "\" (a commit by its full SHA-1)");
   }
 
   /**

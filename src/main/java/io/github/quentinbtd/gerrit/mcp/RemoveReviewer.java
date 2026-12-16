@@ -21,9 +21,10 @@ final class RemoveReviewer implements Tool {
   @Override
   public String description() {
     return "Removes one user from the reviewers or CCs of a change, with their votes on it; "
-        + "Gerrit notifies them by email. On a private change they lose access to it. Needs "
-        + "the right to remove reviewers: by default change owners, project owners and the "
-        + "reviewer themself. Returns the account number that was removed.";
+        + "Gerrit notifies them by email, except on a work-in-progress change. On a private "
+        + "change they lose the access being a reviewer gave them. Needs the right to "
+        + "remove reviewers: by default change owners, project owners and the reviewer "
+        + "themself. Returns the account number that was removed.";
   }
 
   @Override

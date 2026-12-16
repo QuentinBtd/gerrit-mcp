@@ -1,7 +1,6 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
-import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -25,8 +24,8 @@ final class SetCommitMessage implements Tool {
         + "with the same content and notifies the owner, reviewers and watchers by email. "
         + "Keep the \"Change-Id:\" footer of the current message (get_commit_message) "
         + "unchanged as the last paragraph: Gerrit refuses a message without it where the "
-        + "project requires one. Needs the right to add patch sets to the change. Returns "
-        + "the message as Gerrit stored it.";
+        + "project requires one. Needs the right to add patch sets to the change. Gerrit "
+        + "may tidy the message: read it back with get_commit_message.";
   }
 
   @Override
@@ -46,13 +45,10 @@ final class SetCommitMessage implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
-    ChangeApi change = Lookup.change(gApi, args);
-    change.setMessage(args.get("message").getAsString());
-
-    // Looked up again: the change at hand still has the old message.
+    Lookup.change(gApi, args).setMessage(args.get("message").getAsString());
 
     JsonObject result = new JsonObject();
-    result.addProperty("message", Lookup.change(gApi, args).getMessage().fullMessage);
+    result.addProperty("updated", true);
     return result;
   }
 }

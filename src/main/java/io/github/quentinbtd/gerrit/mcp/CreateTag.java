@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.projects.ProjectApi;
 import com.google.gerrit.extensions.api.projects.TagInput;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -21,7 +22,7 @@ final class CreateTag implements Tool {
 
   @Override
   public String description() {
-    return "Creates a tag in a project: an annotated tag signed off by the caller when "
+    return "Creates a tag in a project: an annotated tag with the caller as tagger when "
         + "\"message\" is given, a lightweight tag otherwise. Needs the right to create tags "
         + "there. Fails when the tag exists. Returns the tag as a TagInfo JSON entity.";
   }
@@ -38,8 +39,8 @@ final class CreateTag implements Tool {
         .string("tag", "Name of the new tag (\"v1.0\").")
         .string(
             "revision",
-            "What the tag points to: a commit SHA-1, a branch or a tag. Default: the HEAD of "
-                + "the project.")
+            "What the tag points to: a full commit SHA-1, or the name of a branch or of a "
+                + "tag, that the caller can see. Default: the HEAD of the project.")
         .string("message", "Message of the tag; makes it an annotated tag.")
         .required("project", "tag")
         .build();
@@ -47,13 +48,12 @@ final class CreateTag implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    ProjectApi project = Lookup.project(gApi, args);
     TagInput input = new TagInput();
-    if (args.has("revision")) {
-      input.revision = args.get("revision").getAsString();
-    }
+    input.revision = Lookup.commit(project, args);
     if (args.has("message")) {
       input.message = args.get("message").getAsString();
     }
-    return Lookup.project(gApi, args).tag(args.get("tag").getAsString()).create(input).get();
+    return project.tag(args.get("tag").getAsString()).create(input).get();
   }
 }

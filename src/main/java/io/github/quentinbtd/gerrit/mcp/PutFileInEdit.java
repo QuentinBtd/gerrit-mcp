@@ -25,9 +25,9 @@ final class PutFileInEdit implements Tool {
   public String description() {
     return "Writes the whole content of one text file in the caller's change edit on an open "
         + "change, creating the edit and the file when they do not exist. A change edit is "
-        + "the caller's own unpublished draft of a new patch set: nobody else sees it until "
-        + "publish_edit. Needs the right to add patch sets to the change. Returns the path "
-        + "that was written.";
+        + "the caller's own unpublished draft of a new patch set: other users do not see it "
+        + "until publish_edit, save those allowed to read private changes. Needs the right "
+        + "to add patch sets to the change. Returns the path that was written.";
   }
 
   @Override

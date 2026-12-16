@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ChangeEditApi;
 import com.google.gerrit.extensions.client.ChangeEditDetailOption;
 import com.google.gerrit.extensions.common.EditInfo;
 import com.google.gerrit.extensions.restapi.RestApiException;
@@ -25,11 +26,11 @@ final class GetChangeEdit implements Tool {
   public String description() {
     return "Returns the caller's change edit on a change, \"exists\" says whether there is "
         + "one, and \"edit\" holds it as an EditInfo JSON entity: the commit of the edit, the "
-        + "patch set it is based on (\"base_patch_set_number\") and the \"files\" of the edit, "
-        + "compared like those of a patch set with the parent commit. A change edit is the "
-        + "caller's own unpublished draft of a new patch set: nobody else sees it until "
-        + "publish_edit. Read it before publish_edit: the edit may hold changes made "
-        + "earlier in the Gerrit UI.";
+        + "patch set it is based on (\"base_patch_set_number\") and the \"files\" it changes "
+        + "compared with that patch set, deletions included (status \"D\"). A change edit is "
+        + "the caller's own unpublished draft of a new patch set: other users do not see it "
+        + "until publish_edit, save those allowed to read private changes. Read it before "
+        + "publish_edit: the edit may hold changes made earlier in the Gerrit UI.";
   }
 
   @Override
@@ -42,12 +43,17 @@ final class GetChangeEdit implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
-    Optional<EditInfo> edit =
-        Lookup.change(gApi, args)
-            .edit()
-            .detail()
-            .withOption(ChangeEditDetailOption.LIST_FILES)
-            .get();
+    ChangeEditApi api = Lookup.change(gApi, args).edit();
+    Optional<EditInfo> edit = api.get();
+    if (edit.isPresent()) {
+      // Against the patch set being edited: against its parent, a file the change adds and
+      // the edit deletes would not show at all.
+      edit =
+          api.detail()
+              .withOption(ChangeEditDetailOption.LIST_FILES)
+              .withBase(Integer.toString(edit.get().basePatchSetNumber))
+              .get();
+    }
     JsonObject result = new JsonObject();
     result.addProperty("exists", edit.isPresent());
     if (edit.isPresent()) {

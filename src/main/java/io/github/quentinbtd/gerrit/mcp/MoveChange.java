@@ -1,6 +1,7 @@
 package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.api.changes.ChangeApi;
 import com.google.gerrit.extensions.api.changes.MoveInput;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
@@ -22,8 +23,9 @@ final class MoveChange implements Tool {
   @Override
   public String description() {
     return "Moves an open change to another destination branch of its project, keeping its "
-        + "patch sets. Votes on labels that do not copy are removed. Needs the right to "
-        + "abandon the change and to upload to the new branch. Returns the new branch.";
+        + "patch sets. Gerrit removes the votes of the change, save the vetoes (the lowest "
+        + "value of a label). Needs the right to abandon the change and to upload to the "
+        + "new branch. Returns the new branch.";
   }
 
   @Override
@@ -43,15 +45,20 @@ final class MoveChange implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    ChangeApi change = Lookup.change(gApi, args);
+    // An existing branch the caller can see: Gerrit would also move the change to one that is
+    // hidden from them, or take any Git revision expression.
+    String branch =
+        Lookup.branch(gApi, change.get().project, args.get("destination").getAsString()).ref;
     MoveInput input = new MoveInput();
-    input.destinationBranch = args.get("destination").getAsString();
+    input.destinationBranch = branch;
     if (args.has("message")) {
       input.message = args.get("message").getAsString();
     }
-    Lookup.change(gApi, args).move(input);
+    change.move(input);
 
     JsonObject result = new JsonObject();
-    result.addProperty("branch", Lookup.change(gApi, args).get().branch);
+    result.addProperty("branch", branch);
     return result;
   }
 }

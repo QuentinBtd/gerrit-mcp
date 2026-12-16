@@ -2,6 +2,8 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.changes.CherryPickInput;
+import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.restapi.ResourceConflictException;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -24,9 +26,11 @@ final class CherryPickChange implements Tool {
     return "Cherry-picks one revision (patch set) of a change onto another branch of the "
         + "same project: creates a new open change there, owned by the caller, or a new "
         + "patch set when an open change with the same Change-Id already exists on that "
-        + "branch. Gerrit notifies as for any new change. Fails on a conflict. Needs the "
-        + "right to upload changes for review on the destination branch. Returns the "
-        + "resulting change as a ChangeInfo JSON entity.";
+        + "branch. Gerrit notifies as for any new change. The new change is not private and "
+        + "a private change is refused: its content would become visible to everyone who "
+        + "reads the destination branch. Fails on a conflict. Needs the right to upload "
+        + "changes for review on the destination branch. Returns the resulting change as a "
+        + "ChangeInfo JSON entity.";
   }
 
   @Override
@@ -50,8 +54,14 @@ final class CherryPickChange implements Tool {
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    ChangeInfo source = Lookup.change(gApi, args).get();
+    if (Boolean.TRUE.equals(source.isPrivate)) {
+      throw new ResourceConflictException(
+          "the change is private and its cherry-pick would not be; make it public first");
+    }
     CherryPickInput input = new CherryPickInput();
-    input.destination = args.get("destination").getAsString();
+    input.destination =
+        Lookup.branch(gApi, source.project, args.get("destination").getAsString()).ref;
     if (args.has("message")) {
       CreateChange.checkMessage("message", args.get("message").getAsString());
       input.message = args.get("message").getAsString();

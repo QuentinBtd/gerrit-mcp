@@ -1910,6 +1910,13 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject mergeable = json(toolText(adminRestSession, "get_mergeable", args));
     assertThat(mergeable.get("mergeable").getAsBoolean()).isTrue();
 
+    String abandoned = pushChange();
+    gApi.changes().id(abandoned).abandon();
+    JsonObject closed = new JsonObject();
+    closed.addProperty("change_id", project.get() + "~" + abandoned);
+    assertThat(text(toolResult(adminRestSession, "get_mergeable", closed)))
+        .startsWith("Conflict: ");
+
     String patch = toolText(adminRestSession, "get_patch", args);
     assertThat(patch).contains("Subject: [PATCH] Add files");
     assertThat(patch).contains("diff --git a/a.txt b/a.txt");
@@ -1965,7 +1972,7 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(members.toString()).contains("\"_account_id\":" + admin.id().get());
     group.addProperty("group", "no-such-group");
     assertThat(text(toolResult(adminRestSession, "get_group_members", group)))
-        .startsWith("Not found: ");
+        .isEqualTo("Not found: no visible group \"no-such-group\"");
   }
 
   @Test
@@ -2037,9 +2044,11 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject edit =
         json(toolText(adminRestSession, "get_change_edit", change)).getAsJsonObject("edit");
     assertThat(edit.get("base_patch_set_number").getAsInt()).isEqualTo(1);
-    // Like the files of a patch set: c.txt, added by the change and deleted by the edit, is gone.
+    // Against the patch set being edited, so that the deletion of c.txt shows.
     assertThat(edit.getAsJsonObject("files").keySet())
-        .containsExactly("/COMMIT_MSG", "a.txt", "dir/b.txt", "empty.txt");
+        .containsExactly("/COMMIT_MSG", "a.txt", "c.txt", "dir/b.txt", "empty.txt");
+    assertThat(edit.getAsJsonObject("files").getAsJsonObject("c.txt").get("status").getAsString())
+        .isEqualTo("D");
     // An edit belongs to its author: another user has none on this change.
     assertThat(toolText(userRestSession, "get_change_edit", change))
         .isEqualTo("{\"exists\":false}");
@@ -2074,11 +2083,8 @@ public class McpIT extends LightweightPluginDaemonTest {
 
     JsonObject message = change.deepCopy();
     message.addProperty("message", "A better subject\n\nChange-Id: " + pushed.changeId + "\n");
-    assertThat(
-            json(toolText(adminRestSession, "set_commit_message", message))
-                .get("message")
-                .getAsString())
-        .isEqualTo("A better subject\n\nChange-Id: " + pushed.changeId + "\n");
+    assertThat(toolText(adminRestSession, "set_commit_message", message))
+        .isEqualTo("{\"updated\":true}");
     assertThat(gApi.changes().id(number).get().subject).isEqualTo("A better subject");
     message.addProperty("message", "Without the footer");
     assertThat(
@@ -2111,19 +2117,32 @@ public class McpIT extends LightweightPluginDaemonTest {
     assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
         .startsWith("Bad request: ");
     pick.remove("message");
+    // The cherry-pick of a private change would be public.
+    gApi.changes().id(number).setPrivate(true);
+    assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
+        .startsWith("Conflict: ");
+    gApi.changes().id(number).setPrivate(false);
+    pick.addProperty("destination", "no-such-branch");
+    assertThat(text(toolResult(adminRestSession, "cherry_pick_change", pick)))
+        .isEqualTo("Not found: no visible branch \"no-such-branch\"");
+    pick.addProperty("destination", "stable");
     JsonObject picked = json(toolText(adminRestSession, "cherry_pick_change", pick));
     assertThat(picked.get("branch").getAsString()).isEqualTo("stable");
     assertThat(picked.get("_number").getAsInt()).isNotEqualTo(Integer.parseInt(number));
 
     JsonObject move = change.deepCopy();
     move.addProperty("destination", "no-such-branch");
-    assertThat(toolResult(adminRestSession, "move_change", move).get("isError").getAsBoolean())
-        .isTrue();
+    assertThat(text(toolResult(adminRestSession, "move_change", move)))
+        .isEqualTo("Not found: no visible branch \"no-such-branch\"");
+    // Gerrit would take a Git revision expression for a branch.
+    move.addProperty("destination", "stable~0");
+    assertThat(text(toolResult(adminRestSession, "move_change", move))).startsWith("Not found: ");
     String other = pushChange();
     gApi.projects().name(project.get()).branch("other").create(new BranchInput());
     move.addProperty("change_id", project.get() + "~" + other);
     move.addProperty("destination", "other");
-    assertThat(toolText(adminRestSession, "move_change", move)).isEqualTo("{\"branch\":\"other\"}");
+    assertThat(toolText(adminRestSession, "move_change", move))
+        .isEqualTo("{\"branch\":\"refs/heads/other\"}");
     assertThat(gApi.changes().id(other).get().branch).isEqualTo("other");
   }
 
@@ -2203,6 +2222,14 @@ public class McpIT extends LightweightPluginDaemonTest {
     JsonObject created = json(toolText(adminRestSession, "create_tag", tag));
     assertThat(created.get("ref").getAsString()).isEqualTo("refs/tags/v2.0");
     assertThat(created.get("message").getAsString()).isEqualTo("Release 2.0");
+
+    // Only what the caller can see by name, not any Git revision expression.
+    tag.addProperty("tag", "v2.1");
+    tag.addProperty("revision", "stable-2~0");
+    assertThat(text(toolResult(adminRestSession, "create_tag", tag))).startsWith("Not found: ");
+    tag.addProperty("revision", "v2.0");
+    assertThat(json(toolText(adminRestSession, "create_tag", tag)).get("ref").getAsString())
+        .isEqualTo("refs/tags/v2.1");
 
     tag.addProperty("project", "no-such-project");
     assertThat(text(toolResult(adminRestSession, "create_tag", tag)))

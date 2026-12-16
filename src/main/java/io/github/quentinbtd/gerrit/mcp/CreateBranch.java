@@ -2,6 +2,7 @@ package io.github.quentinbtd.gerrit.mcp;
 
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.api.projects.BranchInput;
+import com.google.gerrit.extensions.api.projects.ProjectApi;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -37,18 +38,17 @@ final class CreateBranch implements Tool {
         .string("branch", "Name of the new branch (\"stable-1.0\").")
         .string(
             "revision",
-            "What the branch starts from: a commit SHA-1, a branch or a tag. Default: the "
-                + "HEAD of the project.")
+            "What the branch starts from: a full commit SHA-1, or the name of a branch or of "
+                + "a tag, that the caller can see. Default: the HEAD of the project.")
         .required("project", "branch")
         .build();
   }
 
   @Override
   public Object call(JsonObject args) throws RestApiException {
+    ProjectApi project = Lookup.project(gApi, args);
     BranchInput input = new BranchInput();
-    if (args.has("revision")) {
-      input.revision = args.get("revision").getAsString();
-    }
-    return Lookup.project(gApi, args).branch(args.get("branch").getAsString()).create(input).get();
+    input.revision = Lookup.commit(project, args);
+    return project.branch(args.get("branch").getAsString()).create(input).get();
   }
 }

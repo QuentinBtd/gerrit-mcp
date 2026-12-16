@@ -23,7 +23,8 @@ final class DeleteFileInEdit implements Tool {
     return "Deletes one file in the caller's change edit on an open change, creating the "
         + "edit when it does not exist: the next patch set will remove the file from the "
         + "repository. A change edit is the caller's own unpublished draft of a new patch "
-        + "set: nobody else sees it until publish_edit. Returns the path that was deleted.";
+        + "set: other users do not see it until publish_edit, save those allowed to read "
+        + "private changes. Returns the path that was deleted.";
   }
 
   @Override

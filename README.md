@@ -47,7 +47,7 @@ dependency, Apache-2.0.
 | `list_tags` | Tags of a project, with paging. |
 | `get_branch_file_content` | Content of a text file at the tip of a branch. |
 | `get_file_blame` | Who last changed each line of a file in a revision. |
-| `get_mergeable` | Whether a revision merges into its branch, and the conflicting files. |
+| `get_mergeable` | Whether the current patch set of an open change merges into its branch. |
 | `get_included_in` | Branches and tags that contain a merged change. |
 | `get_patch` | A revision as one patch: commit message and diff of every file. |
 | `query_accounts` | Search accounts with a Gerrit account query, with paging. |
