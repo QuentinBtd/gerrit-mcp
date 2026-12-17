@@ -1,0 +1,61 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@mcp_version//:version.bzl", "PLUGIN_VERSION")
+load("@rules_java//java:java_binary.bzl", "java_binary")
+load("@rules_java//java:java_library.bzl", "java_library")
+load("//tools/bazel:gerrit.bzl", "GERRIT_RELEASES", "GERRIT_SERIES")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "LICENSE",
+    "NOTICE",
+    "version.txt",
+])
+
+# Gerrit series the plugin is compiled and tested against.
+string_flag(
+    name = "gerrit",
+    build_setting_default = "3.14",
+    values = GERRIT_SERIES,
+)
+
+[
+    config_setting(
+        name = "gerrit_" + s.replace(".", "_"),
+        flag_values = {":gerrit": s},
+    )
+    for s in GERRIT_SERIES
+]
+
+java_library(
+    name = "mcp_lib",
+    srcs = glob(["src/main/java/**/*.java"]),
+    resources = glob(["src/main/resources/**/*"]) + [
+        "LICENSE",
+        "NOTICE",
+    ],
+    deps = ["//lib:plugin_api"],
+)
+
+# The deploy JAR of this binary is the plugin. The Gerrit API is neverlink and therefore not
+# bundled; the plugin has no other runtime dependencies.
+java_binary(
+    name = "mcp",
+    create_executable = False,
+    deploy_manifest_lines = [
+        "Gerrit-PluginName: mcp",
+        "Gerrit-ApiType: plugin",
+        "Gerrit-ReloadMode: restart",
+        "Gerrit-Module: io.github.quentinbtd.gerrit.mcp.Module",
+        "Gerrit-HttpModule: io.github.quentinbtd.gerrit.mcp.HttpModule",
+        "Implementation-Title: mcp",
+        # Shown in the plugin list; "v" matches the core plugins (e.g. v3.14.4).
+        "Implementation-Version: v" + PLUGIN_VERSION,
+        "Implementation-URL: https://github.com/QuentinBtd/gerrit-mcp",
+        "Implementation-Vendor: The mcp Authors",
+    ] + select({
+        ":gerrit_" + s.replace(".", "_"): ["Gerrit-ApiVersion: " + GERRIT_RELEASES[s]]
+        for s in GERRIT_SERIES
+    }),
+    runtime_deps = [":mcp_lib"],
+)

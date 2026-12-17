@@ -1,0 +1,26 @@
+name: Set up toolchain
+description: Installs the pinned mise and the tools from .mise.toml / mise.lock.
+inputs:
+  bazel-cache:
+    description: Restore and save the Bazel disk cache.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Install mise and pinned tools
+      uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      with:
+        version: 2026.9.18 # kept in sync with min_version in .mise.toml (Renovate group "mise")
+        install: true
+        cache: true
+    - name: Bazel disk cache
+      if: inputs.bazel-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/bazel-disk
+        key: bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel.lock', 'tools/gerrit-releases.json') }}-${{ github.sha }}
+        restore-keys: |
+          bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel.lock', 'tools/gerrit-releases.json') }}-
+    - name: Use CI Bazel settings
+      shell: bash
+      run: printf 'common --config=ci\n' > user.bazelrc
